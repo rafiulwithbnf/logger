@@ -1,0 +1,49 @@
+{
+  "name": "bnf-logger",
+  "productName": "B&F Logger",
+  "version": "0.1.0",
+  "description": "B&F Logger: always-on-top call and task logger that writes to a Google Sheet",
+  "author": "Rafiul (B&F)",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64",
+    "release": "electron-builder --win --x64 --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.bnf.logger",
+    "productName": "B&F Logger",
+    "files": [
+      "app/**",
+      "electron/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "BnF-Logger-Setup-${version}.${ext}",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "B&F Logger",
+      "runAfterFinish": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "rafiulwithbnf",
+        "repo": "logger"
+      }
+    ]
+  }
+}

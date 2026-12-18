@@ -1,0 +1,23 @@
+# Backlog
+
+Ideas and fixes on hold. The owner picks what moves into a spec.
+
+## Waiting (owner said "keep on backlog", 18 Dec)
+- **Clean up the app's styles.** Many layered style overrides now fight each other, so one fix
+  moves another part. Rewrite them as one tidy set of rules.
+- **Test the look properly before sending.** Use the real Outfit font, the owner's window widths
+  (220, 230, 260, 300 px), dark and light, and compare before/after pictures of all 16 screens.
+- **Three look fixes (owner's screenshot, 18 Dec):**
+  1. Top bar icons go off the edge of the window.
+  2. Job timer and call timer are cramped together.
+  3. The raised (3D) buttons don't look good.
+- **aidlc-kit:** install it in this workspace (test the installer on a throwaway folder first),
+  and add these lessons to the kit's `LESSONS.md` inbox for the owner to review:
+  - test the look with the real font and window size before sending;
+  - compare before/after pictures of every screen so a fix doesn't break another.
+
+## Older backlog
+- Incoming-call screen changes, WhatsApp button, Cancel job with reasons, shortcut keys screen.
+- Call reasons list (owner will send categories) for the Recent calls tags.
+- "Files closed" measure for the dashboard (needs a definition).
+- Make the script faster: fewer sheet trips per row, send waiting rows in one request.
