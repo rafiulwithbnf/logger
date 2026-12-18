@@ -621,9 +621,17 @@ function sortChoice(choice){const a=act();if(!a)return;
   else if(choice==='link')openLink(a.id,true);
   else if(choice==='later')leave(a,'paused');
   else if(choice==='none'){a.note=(a.note?a.note+' ':'')+'(no task)';leave(a,'done')}}
+/* the call Discard would remove on its own: the call in progress (or just ended and still being
+   asked about) on a job that already existed before it. Then the job and its work time stay. (owner, 18 Dec) */
+function discardCall(a){if(!a||!a.calls||!a.calls.length)return null;
+  const c=liveCall(a)||(['ask1','ask2','askSort'].includes(ui.mode)?a.calls[a.calls.length-1]:null);if(!c)return null;
+  const older=a.calls.length>1||c.start-a.start>3000;return older?c:null}
+function discardLabel(){const a=act();return discardCall(a)?'Discard call':'Discard'}
 function discard(){const a=act();if(!a)return;
-  const b=$('#discardBtn');if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to discard';clearTimeout(discard.t);discard.t=setTimeout(()=>{delete b.dataset.sure;b.textContent='Discard'},3000);return}
-  clearTimeout(discard.t);delete b.dataset.sure;b.textContent='Discard';
+  const b=$('#discardBtn');if(!b.dataset.sure){b.dataset.sure='1';b.textContent=discardCall(a)?'Tap again to discard the call':'Tap again to discard the job';clearTimeout(discard.t);discard.t=setTimeout(()=>{delete b.dataset.sure;b.textContent=discardLabel()},3000);return}
+  clearTimeout(discard.t);delete b.dataset.sure;
+  const c=discardCall(a);
+  if(c){a.calls.splice(a.calls.indexOf(c),1);ui.mode='normal';a.state='working';touch(a);render();toast('Call removed. The job and its time are kept.');return}
   // a mistake: remove it completely (not Done, not counted); delete its sheet row if it was sent
   const id=a.key||a.inflight||(a.sentV>0||sending?a.taskId:'');
   if(id)S.dels.push({key:id,into:'',reason:'discarded by agent'});
@@ -861,7 +869,7 @@ function renderJobState(){const a=act();if(!a)return;const c=liveCall(a),lj=live
   const om=openMatch(a),showB=!!om&&ui.bannerOff!==a.id+'>'+(om&&om.id);$('#banner').hidden=!showB;
   if(showB)$('#bannerText').textContent=(om.name||'This customer')+' has an open job: '+(om.task||'no task')+' ('+om.state+'). Add this call to it?';
   $('#relBtn').disabled=!a.name.trim();$('#relBtn').hidden=!!c||m==='ask1';
-  const steps=m==='ask2'||m==='askSort'||m==='askFollow'||m==='askSale';$('#jobBar').hidden=steps||!!c||m==='ask1';$('#links').hidden=false;
+  const steps=m==='ask2'||m==='askSort'||m==='askFollow'||m==='askSale';$('#jobBar').hidden=steps||!!c||m==='ask1';$('#links').hidden=false;if(!$('#discardBtn').dataset.sure)$('#discardBtn').textContent=discardLabel();
   const lock=!!c||m==='ask1';$('#waitBtn').disabled=lock;$('#pauseBtn').disabled=lock;$('#doneBtn').disabled=lock||!ready(a);
   $('#doneBtn').title=lock?'End the call first':ready(a)?'Job done (Ctrl+Enter)':'Add a file name and a task first'}
 function renderWait(a){$('#wTask').textContent=(a.name||'No name')+' · '+(a.task||'no task');
