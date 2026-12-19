@@ -21,3 +21,6 @@ Ideas and fixes on hold. The owner picks what moves into a spec.
 - Call reasons list (owner will send categories) for the Recent calls tags.
 - "Files closed" measure for the dashboard (needs a definition).
 - Make the script faster: fewer sheet trips per row, send waiting rows in one request.
+
+## Moved into a spec (19 Dec)
+- Style clean-up, three look fixes and the 3D buttons are covered by spec 009 (compact strip).
