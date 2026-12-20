@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B&amp;F Logger</title>
+<meta name="claude:search" content="A small always-on-top Windows widget for call centre agents: three buttons (Call in, Call out, Task). Every tap starts the clock; it then asks one question at a time, with the agent's most-used answers first. Calls join the running task, the reason comes from the task, the name is asked before Done, and the answer at Done opens the next task. Rows go to a Google Sheet.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["overlay", "shortcuts", "notifications", "full-access"]}</script>
+<style>
+/* B&F Logger v3. Look: a Windows 11 widget. Flat dark slate card, soft chips, no raised buttons,
+   colour only where it means something (blue working, green call/Done, red End call, amber paused). */
+:root{color-scheme:dark;--card:#262c37;--card2:#2d3441;--chip:#363e4d;--chip2:#3f4859;--ink:#e8ecf3;--mute:#98a2b5;--line:#3a4252;
+  --blue:#5bc0f8;--green:#0f9d58;--green2:#2fbf71;--red:#d93025;--amber:#e5a400}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:#1c2129;color:var(--ink);font:13px/1.3 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;overflow:hidden;user-select:none}
+html:not(.app) body{background:#dfe5ee;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:24px 12px;overflow:auto}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:var(--chip);border-radius:6px;padding:0 10px;height:30px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+button:hover{background:var(--chip2)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+input{width:100%;height:30px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:#20252f;user-select:text}
+svg{flex:none}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+[hidden]{display:none!important}
+.ell{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+#w{width:300px;background:linear-gradient(160deg,#2b3240,#232934);border-radius:10px;overflow:hidden}
+html.app #w{width:100%;border-radius:0}
+html.app body{background:#232934}
+html:not(.app) #w{box-shadow:0 8px 28px rgba(20,30,50,.35)}
+.drag{app-region:drag;-webkit-app-region:drag}
+.drag button,.drag input,.drag .tap{app-region:no-drag;-webkit-app-region:no-drag}
+
+/* the bar */
+.bar{display:flex;align-items:center;gap:6px;padding:8px}
+.bar .big{flex:1;height:36px;font-size:13.5px;background:var(--card2)}
+.bar .big:hover{background:var(--chip)}
+.bar .ico{width:30px;height:30px;padding:0;background:var(--card2)}
+.bar .more{width:24px;padding:0;background:transparent;color:var(--mute);position:relative}
+.bar .more:hover{background:var(--card2)}
+.badge{position:absolute;top:1px;right:-2px;min-width:14px;height:14px;border-radius:7px;background:var(--amber);color:#222;font-size:9.5px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 3px}
+.in{color:var(--green2)}.out{color:var(--blue)}.tk{color:#f0c35a}
+.acc{width:4px;align-self:stretch;border-radius:2px;background:var(--blue);flex:none}
+.acc.call{background:var(--green2)}.acc.held{background:var(--amber)}
+.now{flex:1;display:flex;flex-direction:column;justify-content:center;cursor:pointer;padding:0 2px;line-height:1.2}
+.now b{font-weight:600;font-size:13px}
+.now small{font-size:10.5px;color:var(--mute)}
+.now small.call{color:var(--green2)}
+.tmr{font-size:16px;font-weight:600;color:var(--blue)}
+.tmr.call{color:var(--green2)}
+.ok{width:32px;height:32px;padding:0;background:var(--green);color:#fff}
+.ok:hover{background:#13ad63}
+.stop{width:32px;height:32px;padding:0;background:var(--red);color:#fff}
+.stop:hover{background:#e8453b}
+
+/* cards */
+.card{display:flex;flex-direction:column}
+.hd{display:flex;align-items:center;gap:8px;padding:9px 10px 9px 10px;border-bottom:1px solid var(--line)}
+.hd .t{flex:1;font-weight:600;font-size:14.5px}
+.hd .t span{font-weight:400;font-size:12px;color:var(--mute)}
+.hd .x{width:26px;height:26px;padding:0;background:transparent;color:var(--mute)}
+.hd .x:hover{background:var(--chip)}
+.bd{padding:9px 10px 11px;display:flex;flex-direction:column;gap:7px}
+.q{font-weight:600;font-size:13.5px;margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{height:28px;border-radius:14px;padding:0 11px;background:var(--chip);font-size:12.5px}
+.chips button.dim{color:var(--mute);background:transparent;border:1px solid var(--line)}
+.chips button[aria-pressed=true]{background:var(--blue);color:#0d2233}
+.pair{display:flex;gap:6px}.pair button{flex:1;height:34px}
+.pair button[aria-pressed=true],button.go{background:var(--green);color:#fff}
+.opts{display:flex;flex-direction:column;gap:5px}
+.opts button{justify-content:space-between;height:32px;text-align:left;padding:0 10px}
+.opts button small{color:var(--mute);font-size:11.5px}
+.opts button.go small{color:#d9f5e5}
+.hint{font-size:11px;color:var(--mute)}
+.row2{display:flex;gap:6px}.row2>*{flex:1}
+.link{background:transparent;color:var(--mute);height:24px;font-size:12px;padding:0 4px}
+.link:hover{background:transparent;color:var(--ink)}
+.danger{color:#ff8a80}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--mute)}
+.msg{font-size:11.5px;color:var(--mute);overflow-wrap:anywhere;margin:0}
+.err{font-size:11.5px;color:#ffb4ab;overflow-wrap:anywhere}
+.setup{font-size:12px;background:#3a3218;border-radius:6px;padding:6px 8px;display:flex;gap:6px;align-items:center}
+.setup span{flex:1}
+.toast{position:fixed;left:8px;right:8px;bottom:8px;background:#11151b;color:#fff;border-radius:6px;padding:7px 9px;font-size:12px;z-index:9;pointer-events:none;opacity:.95}
+html:not(.app) .toast{position:static;margin-top:10px;width:300px}
+.pre{font-size:12px;color:#3c4656;margin:12px 0 0;width:300px}
+</style>
+</head>
+<body>
+<div id="w"></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<p class="pre" id="pre">Try-out in the browser: entries stay on this page. Install as a desktop app to float it on top and send rows to your sheet.<br><button id="instBtn" hidden style="margin-top:6px;background:#2b3240;color:#fff">Install as app</button></p>
+
+<script>
+{
+/* ---------- B&F Logger v3 ----------
+   Three rules: start first, ask after; one question per moment (each agent's most-used answers first);
+   the backend links everything (reason from task, a call joins the running task, Done opens the next task).
+   Runs as a Claude desktop artifact (claude.use('desktop')) and in the standalone Electron app (same API via preload). */
+const SA=!!(window.claude&&window.claude.standalone);
+const K='bnf-logger-v3',KC='bnf-logger-v3-cfg',DIR='Documents/B&F Logger v3';
+const WIDTH=300;
+
+/* ---- tasks and reasons (final, 21 Dec) ---- */
+const REASONS={'Query':['CS Query','Form Fill up','Sent Form Link','File cross-check','Missing Info','Courtesy Call','Document'],
+  'Quote':['Site','New Quote','Requote','Price update'],
+  'Purchase':['Price Delivery','Suggestion','Admin work','File Chase','Sale','Sale info','Portal','Policy Info','After-Sale Process'],
+  'Service':['Casualty','Casualty info','Policy Info','Portal'],
+  'Validation & cancellation':['Validation','Document','Cancellation'],
+  'Renewal':['Renewal Requote','Price Delivery','Renewal Chase','Sale'],
+  'Internal':['Analysis']};
+const ALL=[...new Set(Object.values(REASONS).flat())];
+const reasonsOf=t=>Object.keys(REASONS).filter(r=>REASONS[r].includes(t));
+/* the one question for a task under two reasons */
+const SHARED={'Price Delivery':['New or renewal?',[['New','Purchase'],['Renewal','Renewal']]],
+  'Sale':['New or renewal?',[['New','Purchase'],['Renewal','Renewal']]],
+  'Policy Info':['For a sale or a service?',[['Sale','Purchase'],['Service','Service']]],
+  'Portal':['For a sale or a service?',[['Sale','Purchase'],['Service','Service']]],
+  'Document':['Query or validation?',[['Query','Query'],['Validation','Validation & cancellation']]]};
+const DEF_TASK=['Price Delivery','Site','Requote','Sale','CS Query','File Chase'];
+const DEF_CALL=['Price Delivery','CS Query','File Chase','Sale','Renewal Chase','Cancellation'];
+const USUAL_NEXT={'Site':'Price Delivery','New Quote':'Site','Requote':'Price Delivery','Renewal Requote':'Price Delivery','Price update':'Price Delivery',
+  'Suggestion':'Requote','Admin work':'Price Delivery','Sale':'Portal','Portal':'Policy Info','Policy Info':'After-Sale Process','CS Query':'New Quote',
+  'Form Fill up':'Site','Sent Form Link':'Form Fill up','Missing Info':'Site','File cross-check':'Site','Casualty':'Casualty info','File Chase':'Price Delivery',
+  'Renewal Chase':'Renewal Requote','Validation':'Document','Document':'Validation','Courtesy Call':'CS Query'};
+/* the sheet's TASK_AT_HAND names; tasks it doesn't know go into NOTE as [task: X] */
+const SHEET_TASKS=['Missing Info','Policy Info','Document','Suggestion','Portal','Casualty','CS/Agent Query','New Requote','Renewal Requote','Site','Price Delivery','Admin work','Validation','File Chase','Renewal Chase','Sale','Courtesy Call','Form Fill up','On sale info','On casualty info','Info update','Tele Marketing'];
+const SHEETNAME={'CS Query':'CS/Agent Query','Requote':'New Requote','Sale info':'On sale info','Casualty info':'On casualty info'};
+
+/* ---- icons ---- */
+const IC={in:'<path d="M14 4L5 13M5 7v6h6"/>',out:'<path d="M5 13l9-9M8 4h6v6"/>',task:'<path d="M12.5 3.5l2 2-8 8-3 1 1-3z"/>',
+  check:'<path d="M4 9.5l3.5 3.5L14.5 5"/>',x:'<path d="M5 5l8 8M13 5l-8 8"/>',dots:'<circle cx="4" cy="9" r="1.2"/><circle cx="9" cy="9" r="1.2"/><circle cx="14" cy="9" r="1.2"/>',
+  stop:'<rect x="5" y="5" width="8" height="8" rx="1" fill="currentColor"/>',min:'<path d="M5 9h8"/>'};
+const svg=(n,s=14)=>`<svg width="${s}" height="${s}" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+
+/* ---- state ---- */
+let S={rows:[],dels:[],saved:0},cfg={url:'',secret:'',agent:'',sheet:'TEST-LOG',lists:null,pin:true,use:{},callUse:{},next:{}};
+try{const v=JSON.parse(localStorage.getItem(K));if(v&&Array.isArray(v.rows))S=v}catch(e){}
+try{Object.assign(cfg,JSON.parse(localStorage.getItem(KC))||{})}catch(e){}
+S.dels=S.dels||[];
+let D=null,perms={},home='',sending=false,lastSent='',lastErr='';
+const ui={card:null,more:false,newOpen:false,follow:null,sure:false,setMsg:''};
+const $=s=>document.querySelector(s);
+const p2=n=>String(n).padStart(2,'0');
+const hm=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
+const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+':'+p2(m)+':'+p2(s%60):m+':'+p2(s%60)};
+const len=sec=>{sec=Math.max(0,Math.round(sec));const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;return h?h+'h '+p2(m)+'m':m?m+'m '+p2(x)+'s':x+'s'};
+const ukDate=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',day:'2-digit',month:'2-digit',year:'numeric'}).format(t).replace(/\//g,'');
+const clean4=s=>(String(s||'').replace(/[^A-Za-z0-9]/g,'').substring(0,4).toUpperCase()||'NONE');
+const dirty=r=>(r.v||0)>(r.sentV||0);
+const act=()=>S.rows.find(r=>r.state==='working');
+const liveCall=r=>r&&r.calls?r.calls.find(c=>!c.end):null;
+const lastCall=r=>r&&r.calls&&r.calls.length?r.calls[r.calls.length-1]:null;
+const isOpen=r=>r.state==='paused'||r.state==='waiting';
+const openRows=()=>S.rows.filter(isOpen).sort((a,b)=>b.start-a.start);
+const sheetTasks=()=>(cfg.lists&&cfg.lists.TASK_AT_HAND&&cfg.lists.TASK_AT_HAND.length)?cfg.lists.TASK_AT_HAND:SHEET_TASKS;
+const sheetHas=(field,v)=>!(cfg.lists&&cfg.lists[field]&&cfg.lists[field].length)||cfg.lists[field].includes(v);
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const r6=()=>String(Math.floor(Math.random()*1e6)).padStart(6,'0');
+
+/* work time: segments while a task is working */
+function syncWork(){const now=Date.now();
+  for(const r of S.rows){const w=r.work,open=!!(w&&w.length&&!w[w.length-1].e);
+    if(r.state==='working'&&!open)(r.work=r.work||[]).push({s:now,e:null});
+    else if(r.state!=='working'&&open)w[w.length-1].e=now}}
+function closeStale(){const t=S.saved||Date.now();for(const r of S.rows){const g=r.work&&r.work[r.work.length-1];if(g&&!g.e)g.e=Math.max(g.s,t)}}
+const workMs=r=>r.work?r.work.reduce((t,g)=>t+((g.e||Date.now())-g.s),0):0;
+closeStale();syncWork();
+function save(){syncWork();S.saved=Date.now();try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}backup()}
+function saveCfg(){try{localStorage.setItem(KC,JSON.stringify(cfg))}catch(e){}}
+function touch(r){r.v=(r.v||0)+1;r.taskId=`${cfg.agent||'AGENT'}-${clean4(r.task)}-${clean4(r.name)}-${ukDate(r.start)}-${r.r6}`;save();sendSoon()}
+let toastT;function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,3500)}
+
+/* ---- per-agent order: most used first, then the usual list ---- */
+function ordered(kind){const use=kind==='call'?cfg.callUse:cfg.use,def=kind==='call'?DEF_CALL:DEF_TASK;
+  return [...ALL].sort((a,b)=>((use[b]||0)-(use[a]||0))||((def.indexOf(a)+1||99)-(def.indexOf(b)+1||99))||ALL.indexOf(a)-ALL.indexOf(b))}
+function usualNext(t){const m=cfg.next[t]||{};const best=Object.keys(m).sort((a,b)=>m[b]-m[a])[0];return best||USUAL_NEXT[t]||'Price Delivery'}
+
+/* ---- tasks ---- */
+function pause(r){if(!r)return;const c=liveCall(r);if(c){c.end=Date.now();c.res=c.res||'reached'}r.state='paused';touch(r)}
+function newRow(kind,pre){const cur=act(),now=Date.now();
+  if(cur)pause(cur);
+  const r={id:newId(),r6:r6(),kind,start:now,state:'working',calls:kind==='task'?[]:[{dir:kind,start:now,end:null,res:null}],
+    name:'',num:'',task:'',reason:'',note:'',outcome:'',doneAt:null,v:0,sentV:0,key:'',resume:cur?cur.id:null,...(pre||{})};
+  S.rows.push(r);ui.card=null;ui.more=false;ui.newOpen=false;touch(r);render();return r}
+function startTask(){newRow('task')}
+function startCall(dir){const a=act();
+  if(a&&liveCall(a)){toast('End the current call first.');return}
+  if(a&&ui.card==='ended'){afterEnded();}
+  const b=act();
+  if(b){b.calls.push({dir,start:Date.now(),end:null,res:null,joined:true});ui.card=null;touch(b);render();return}
+  newRow(dir)}
+function pickTask(t){const a=act();if(!a)return;
+  const viaCall=a.kind!=='task'&&a.calls.length&&!a.calls[0].joined;
+  (viaCall?cfg.callUse:cfg.use)[t]=((viaCall?cfg.callUse:cfg.use)[t]||0)+1;saveCfg();
+  a.task=t;a.reason=SHARED[t]?(a.reasonHint&&reasonsOf(t).includes(a.reasonHint)?a.reasonHint:''):reasonsOf(t)[0]||'';
+  ui.more=false;touch(a);render()}
+function pickReason(rs){const a=act();if(!a)return;a.reason=rs;touch(a);render()}
+function resumeRow(r){const cur=act();if(cur&&cur!==r){if(liveCall(cur)){toast('End the current call first.');return}pause(cur)}
+  r.state='working';r.reminded=true;ui.card=null;touch(r);render()}
+/* a call with no task yet: continue a paused task instead (the call moves onto it) */
+function joinPaused(r){const a=act();if(!a||a===r)return;
+  for(const c of a.calls)c.joined=true;r.calls.push(...a.calls);
+  if(a.key||a.sentV>0)S.dels.push({key:a.key||a.taskId,into:r.taskId,reason:''});
+  S.rows.splice(S.rows.indexOf(a),1);r.state='working';ui.card=liveCall(r)?null:'ended';touch(r);render()}
+function endCall(){const a=act(),c=liveCall(a);if(!c)return;c.end=Date.now();c.res='reached';ui.card='ended';ui.newOpen=false;touch(a);render()}
+function setRes(res){const a=act(),c=lastCall(a);if(!c)return;c.res=res;touch(a);render()}
+function afterEnded(){ui.card=null;ui.newOpen=false}
+/* "Something new came up": the call moves into a new task; the current task is paused */
+function somethingNew(t){const a=act(),c=lastCall(a);if(!a||!c)return;
+  a.calls.splice(a.calls.indexOf(c),1);pause(a);
+  const r={id:newId(),r6:r6(),kind:c.dir,start:c.start,state:'working',calls:[{...c,joined:false}],name:'',num:'',task:'',reason:'',note:'',outcome:'',doneAt:null,v:0,sentV:0,key:'',resume:a.id};
+  S.rows.push(r);ui.card=null;ui.newOpen=false;touch(r);pickTask(t)}
+function laterPaused(){const a=act();if(!a)return;ui.card=null;pause(a);resumeAfter(a);render()}
+function finish(){const a=act();if(!a)return;if(liveCall(a)){toast('End the call first.');return}
+  if(!a.task){ui.card=null;render();toast('Pick the task first.');return}
+  ui.card=a.name.trim()?(a.outcome==='call only'?null:'outcome'):'name';
+  if(!ui.card){closeDone(a,'call only');return}render();focusIn()}
+function setName(n){const a=act();n=String(n||'').trim();if(!a||!n)return;a.name=n.slice(0,80);touch(a);finish()}
+/* close the task; optionally open the next one (name carried over) */
+function closeDone(a,outcome,next){a.outcome=outcome||a.outcome||'';a.state='done';a.doneAt=Date.now();ui.card=null;
+  if(next&&next.task){const m=cfg.next[a.task]=cfg.next[a.task]||{};m[next.task]=(m[next.task]||0)+1;saveCfg()}
+  touch(a);
+  if(next){const st=next.state||'working';
+    const r={id:newId(),r6:r6(),kind:'task',start:Date.now(),state:st,calls:[],name:a.name,num:a.num,task:next.task,reason:next.reason||'',
+      note:'',outcome:'',doneAt:null,v:0,sentV:0,key:'',resume:a.resume,remindAt:next.remindAt||null,reminded:false,waitReason:next.waitReason||''};
+    if(!r.reason&&!SHARED[r.task])r.reason=reasonsOf(r.task)[0]||'';
+    S.rows.push(r);touch(r);if(st!=='working')resumeAfter(a)}
+  else resumeAfter(a);
+  render()}
+function resumeAfter(a){const back=a.resume&&S.rows.find(x=>x.id===a.resume&&x.state==='paused');
+  if(back&&!act()){back.state='working';touch(back);toast('Back to '+(back.task||'your task')+(back.name?' · '+back.name:'')+'.')}}
+const sameSide=a=>a.reason==='Renewal';
+function outcome(kind){const a=act();if(!a)return;const ren=sameSide(a);
+  if(kind==='buying')closeDone(a,'Buying',{task:'Sale',reason:ren?'Renewal':'Purchase'});
+  else if(kind==='requote')closeDone(a,'Wants a requote',{task:ren?'Renewal Requote':'Requote'});
+  else if(kind==='thinking'){ui.follow='thinking';render()}
+  else if(kind==='notint')closeDone(a,'Not interested');
+  else if(kind==='cancelled')closeDone(a,'Cancelled');
+  else if(kind==='kept')closeDone(a,'Kept');
+  else if(kind==='validated')closeDone(a,'Validated');
+  else if(kind==='needsdocs')closeDone(a,'Needs docs',{task:'Document',reason:'Validation & cancellation',state:'paused'});
+  else if(kind==='finished')closeDone(a,'');
+  else if(kind==='waiting'){ui.follow='waiting';render()}}
+function nextTask(t){const a=act();if(!a)return;closeDone(a,'',{task:t,reason:SHARED[t]&&SHARED[t][1].some(o=>o[1]===a.reason)?a.reason:''})}
+const FOLLOW={thinking:[['Tomorrow',()=>at(1,10)],['In 2 days',()=>at(2,10)],['Next week',()=>at(7,10)]],
+  waiting:[['In 1 hour',()=>Date.now()+3600e3],['Tomorrow 10:00',()=>at(1,10)],['No reminder',()=>null]]};
+function at(days,h){const d=new Date();d.setDate(d.getDate()+days);d.setHours(h,0,0,0);return d.getTime()}
+function follow(i){const a=act(),f=FOLLOW[ui.follow][i];if(!a||!f)return;const t=f[1]();
+  if(ui.follow==='thinking'){ui.follow=null;closeDone(a,'Thinking',{task:sameSide(a)?'Renewal Chase':'File Chase',state:'waiting',remindAt:t,waitReason:'Customer thinking'});return}
+  ui.follow=null;a.state='waiting';a.waitReason='Waiting on someone';a.remindAt=t;a.reminded=false;ui.card=null;touch(a);resumeAfter(a);render()}
+function discard(){const a=act();if(!a)return;
+  if(!ui.sure){ui.sure=true;render();clearTimeout(discard.t);discard.t=setTimeout(()=>{ui.sure=false;render()},3000);return}
+  ui.sure=false;const id=a.key||(a.sentV>0||sending?a.taskId:'');if(id)S.dels.push({key:id,into:'',reason:'discarded by agent'});
+  S.rows.splice(S.rows.indexOf(a),1);ui.card=null;resumeAfter(a);save();sendSoon();render();toast('Discarded.')}
+
+/* ---- name suggestions: recent calls and paused tasks ---- */
+function suggestions(q){const a=act(),now=Date.now(),seen=new Set(),out=[];q=(q||'').trim().toLowerCase();
+  const rs=S.rows.filter(r=>r!==a&&r.name&&r.name.trim()&&(isOpen(r)||now-(r.doneAt||r.start)<8*3600e3))
+    .sort((x,y)=>(Math.max(...(y.calls||[]).map(c=>c.end||c.start),y.start))-(Math.max(...(x.calls||[]).map(c=>c.end||c.start),x.start)));
+  for(const r of rs){const n=r.name.trim(),k=n.toLowerCase();if(seen.has(k)||(q&&!k.includes(q)))continue;seen.add(k);
+    const same=rs.filter(x=>x.name.trim().toLowerCase()===k),calls=same.flatMap(x=>x.calls||[]).map(c=>c.end||c.start),lc=calls.length?Math.max(...calls):0;
+    out.push([n,same.some(isOpen)?'paused task':lc?'called '+Math.max(1,Math.round((now-lc)/60e3))+' min ago':'earlier today']);if(out.length>=3)break}
+  return out}
+
+/* ---- sheet row ---- */
+function callText(c){return hm(c.start)+' '+c.dir+(c.res?' · '+c.res:'')+(c.end?' · '+len((c.end-c.start)/1000):'')}
+function rowFor(r){const cs=r.calls||[],live=cs.some(c=>!c.end),yes=r.num||'Yes',first=cs[0],last=cs[cs.length-1];
+  const task=SHEETNAME[r.task]||r.task,inSheet=!task||sheetTasks().includes(task);
+  const ts=r.state==='done'?'Done':r.state==='waiting'&&sheetHas('TASK_STATUS','Waiting')?'Waiting':'On Process';
+  const notes=[inSheet?'':'[task: '+r.task+']',r.reason?'[reason: '+r.reason+']':'',r.outcome?'outcome: '+r.outcome:'',(r.note||'').trim(),...cs.filter(c=>c.end).map(callText)];
+  if(r.state==='waiting')notes.push('waiting: '+(r.waitReason||'')+(r.remindAt?' · remind '+new Date(r.remindAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''));
+  return{'AGNT_CODE':cfg.agent,'INCOMING':cs.some(c=>c.dir==='in')?yes:'','OUTGOING':cs.some(c=>c.dir==='out')?yes:'','FILE_NAME':r.name.trim(),'TASK_AT_HAND':inSheet?task:'',
+  'CALL_STATUS':cs.length?(live?'On Process':'Done'):'','TASK_STATUS':ts,'NOTE':notes.filter(Boolean).join(' · '),'TASK_ID':r.taskId,
+  'WORK_TIME':r.work?Math.round(workMs(r)/1000):'',
+  'CALL_TIME':cs.some(c=>c.end)?Math.round(cs.filter(c=>c.end).reduce((t,c)=>t+(c.end-c.start),0)/1000):'',
+  'TIMESTAMP (AG)':r.start,'TIMESTAMP (COP)':first?first.start:'','TIMESTAMP (CD)':last&&!live?last.end:'','TIMESTAMP (TOP)':r.start,'TIMESTAMP (TD)':r.state==='done'?(r.doneAt||''):''}}
+
+/* ---- sending: curl through the desktop app ---- */
+let sendT;function sendSoon(){clearTimeout(sendT);sendT=setTimeout(sendAll,1200)}
+async function post(body){
+  const curl=(await D.os.platform())==='win32'?'curl.exe':'curl';
+  const res=await D.childProcess.exec(`${curl} -sL --max-time 60 -H "Content-Type: text/plain" --data-binary @- "${cfg.url}"`,{timeout:65000,input:JSON.stringify(body)});
+  let j;try{j=JSON.parse(res.stdout)}catch(e){
+    if(!res.stdout)throw new Error('No reply (curl exit '+res.code+'): check the internet or the link');
+    const hint=/sign in|signin|accounts\.google/i.test(res.stdout)?' Google wants a sign-in: set Who has access to "Anyone" and deploy a new version.':/not found|doPost/i.test(res.stdout)?' The deployment has no doPost: deploy a new version.':'';
+    throw new Error('Google replied with a page, not data.'+hint)}
+  if(!j.ok)throw new Error(j.error||'Sheet refused the row');return j}
+const isValErr=m=>/validation/i.test(m||'');
+async function syncLists(force){if(!canSend()||(!force&&cfg.lists&&Date.now()-(cfg.lists.at||0)<30*60e3))return;
+  try{const j=await post({secret:cfg.secret,sheet:cfg.sheet,ping:true});if(j.lists){cfg.lists={...j.lists,at:Date.now()};saveCfg()}}catch(e){}}
+async function sendAll(){if(sending||!canSend())return;sending=true;
+  try{await syncLists(false);
+    for(const r of S.rows.filter(r=>dirty(r)&&r.errV!==r.v).sort((a,b)=>a.start-b.start)){const v=r.v,id=r.taskId;
+      try{await post({secret:cfg.secret,sheet:cfg.sheet,key:r.key||r.taskId||'',row:rowFor(r)});r.sentV=v;r.key=id;delete r.err;delete r.errV;lastSent=hm(Date.now());save()}
+      catch(e){if(!isValErr(e.message))throw e;r.err=e.message;r.errV=v;save()}}
+    while(S.dels.length){const d=S.dels[0];await post({secret:cfg.secret,sheet:cfg.sheet,del:true,key:d.key,into:d.into||'',reason:d.reason||''});S.dels.shift();save()}
+    const bad=S.rows.filter(r=>r.err&&r.errV===r.v);lastErr=bad.length?'The sheet refused a row: '+bad[0].err:''}
+  catch(e){lastErr=e.message;setTimeout(sendAll,60000)}
+  sending=false;if(ui.card==='menu'||ui.card==='settings')render();if(!lastErr&&(S.rows.some(r=>dirty(r)&&r.errV!==r.v)||S.dels.length))sendSoon()}
+function canSend(){return !!(D?.fs&&perms['full-access']==='granted'&&cfg.url&&cfg.secret&&home&&cfg.agent)}
+async function backup(){if(!(D?.fs&&perms['full-access']==='granted'))return;try{await D.fs.mkdir('~/'+DIR,{recursive:true});await D.fs.writeFile('~/'+DIR+'/log.json',JSON.stringify(S),'utf8')}catch(e){}}
+async function restore(){try{const v=JSON.parse(await D.fs.readFile('~/'+DIR+'/log.json','utf8'));if(v&&Array.isArray(v.rows)&&(v.saved||0)>(S.saved||0)){S=v;S.dels=S.dels||[];closeStale();syncWork();try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}}catch(e){}}
+function syncText(){const w=S.rows.filter(dirty).length+S.dels.length;
+  return !cfg.url?'Add the sheet link in Settings':!cfg.agent?'Add your agent code in Settings':!D?.fs?'Saved here only (install the app to send)':!canSend()?'Allow access to send':lastErr?'Not sent ('+w+' waiting): '+lastErr:w?'Sending '+w+'…':lastSent?'Sent ✓ '+lastSent:'Connected'}
+
+/* ---- tiny DOM helper: user text always goes in as textContent ---- */
+function h(tag,props,...kids){const e=document.createElement(tag);
+  for(const[k,v]of Object.entries(props||{})){if(v==null||v===false)continue;
+    if(k==='on')e.onclick=v;else if(k==='html')e.innerHTML=v;else if(k==='cls')e.className=v;else if(k in e&&k!=='id'&&typeof v!=='string')e[k]=v;else e.setAttribute(k,v===true?'':v)}
+  for(const c of kids.flat()){if(c==null||c===false)continue;e.append(typeof c==='string'?document.createTextNode(c):c)}return e}
+const ib=(icon,cls,title,on,label)=>h('button',{cls,title,'aria-label':title,on,html:svg(icon,label?13:15)+(label?' '+label:'')});
+function chips(list,on,sel,moreKey){const all=ui.more===moreKey,show=all?list:list.slice(0,6);
+  return h('div',{cls:'chips'},show.map(t=>h('button',{on:()=>on(t),'aria-pressed':String(t===sel)},t)),
+    list.length>6?h('button',{cls:'dim',on:()=>{ui.more=all?false:moreKey;render()}},all?'Less ▴':'More ▾'):null)}
+function header(title,sub,timer,timerCls,right,acc){
+  return h('div',{cls:'hd drag'},acc!==false?h('span',{cls:'acc'+(acc?' '+acc:'')}):null,h('div',{cls:'t ell'},title,sub?h('span',null,' · '+sub):null),
+    timer!=null?h('b',{cls:'tmr num '+(timerCls||''),'data-t':timer}):null,right||null)}
+const xBtn=()=>ib('x','x','Close',()=>{ui.card=null;ui.follow=null;render()});
+
+/* ---- view ---- */
+function render(){const w=$('#w');w.replaceChildren(view());tick();fit()}
+function view(){const a=act(),c=liveCall(a);
+  if(ui.card==='settings')return settingsCard();
+  if(ui.card==='menu')return menuCard();
+  if(ui.card==='list')return listCard();
+  if(!a){ui.card=null;return idleBar()}
+  if(ui.card==='ended')return endedCard(a);
+  if(ui.card==='name')return nameCard(a);
+  if(ui.card==='outcome')return ui.follow?followCard(a):outcomeCard(a);
+  if(ui.card==='detail')return detailCard(a);
+  if(!a.task)return c&&!c.joined?callPickCard(a,c):pickCard(a);
+  if(SHARED[a.task]&&!a.reason)return reasonCard(a);
+  return c?callBar(a,c):workBar(a)}
+function idleBar(){const n=openRows().length;
+  return h('div',{cls:'bar drag'},
+    h('button',{cls:'big',id:'bIn',on:()=>startCall('in'),title:'Incoming call',html:'<span class="in">'+svg('in')+'</span> In'}),
+    h('button',{cls:'big',id:'bOut',on:()=>startCall('out'),title:'Outgoing call',html:'<span class="out">'+svg('out')+'</span> Out'}),
+    h('button',{cls:'big',id:'bTask',on:startTask,title:'Start a task',html:'<span class="tk">'+svg('task')+'</span> Task'}),
+    h('button',{cls:'more',id:'bMore',title:'Open tasks, settings',on:()=>{ui.card='menu';render()},html:svg('dots',16)},n?h('span',{cls:'badge'},String(n)):null))}
+function smallBtns(){return [h('button',{cls:'ico',id:'sIn',title:'Incoming call (joins this task)',on:()=>startCall('in'),html:'<span class="in">'+svg('in')+'</span>'}),
+  h('button',{cls:'ico',id:'sOut',title:'Outgoing call (joins this task)',on:()=>startCall('out'),html:'<span class="out">'+svg('out')+'</span>'}),
+  h('button',{cls:'ico',id:'sTask',title:'New task (pauses this one)',on:startTask,html:'<span class="tk">'+svg('task')+'</span>'})]}
+function workBar(a){const n=openRows().length;
+  return h('div',{cls:'bar drag'},smallBtns(),h('span',{cls:'acc'}),
+    h('div',{cls:'now tap',id:'nowTxt',title:'Name, note, pause, waiting',on:()=>{ui.card='detail';render()}},h('b',{cls:'ell'},a.task),
+      h('small',{cls:'ell'},n?'⏸ '+n+' paused':(a.name||'tap for name / note'))),
+    h('b',{cls:'tmr num','data-t':'work'}),h('button',{cls:'ok',id:'doneBtn',title:'Done',on:finish,html:svg('check',16)}))}
+function callBar(a,c){
+  return h('div',{cls:'bar drag'},h('span',{cls:'acc call'}),
+    h('div',{cls:'now tap',on:()=>{ui.card='detail';render()}},h('b',{cls:'ell'},a.task),
+      h('small',{cls:'call ell'},(c.dir==='in'?'↙':'↗')+' on a call · task ',h('span',{cls:'num','data-t':'work'}))),
+    h('b',{cls:'tmr call num','data-t':'call'}),h('button',{cls:'stop',id:'endCall',title:'End call',on:endCall,html:svg('stop',16)}))}
+function pickCard(a){
+  return h('div',{cls:'card'},header('New task',null,'work'),
+    h('div',{cls:'bd'},h('div',{cls:'q'},'What are you doing?'),chips(ordered('task'),pickTask,a.task,'task'),
+      h('div',{cls:'row2'},h('span',{cls:'hint'},'Ordered by what you do most.'),h('button',{cls:'link danger',id:'cancelNew',on:discard},ui.sure?'Tap again to cancel':'Cancel'))))}
+function callPickCard(a,c){const paused=openRows().slice(0,3);
+  return h('div',{cls:'card'},header(c.dir==='in'?'Incoming call':'Outgoing call',null,'call','call',h('button',{cls:'stop',id:'endCall',title:'End call',on:endCall,html:svg('stop',14)}),'call'),
+    h('div',{cls:'bd'},h('div',{cls:'q'},'About?'),chips(ordered('call'),pickTask,a.task,'call'),
+      paused.length?h('div',{cls:'q'},'or continue a paused task'):null,
+      paused.length?h('div',{cls:'opts'},paused.map(r=>h('button',{on:()=>joinPaused(r)},h('span',{cls:'ell'},(r.name?r.name+' · ':'')+(r.task||'no task')),h('small',null,r.state)))):null))}
+function reasonCard(a){const[q,o]=SHARED[a.task];const c=liveCall(a);
+  return h('div',{cls:'card'},header(a.task,null,c?'call':'work',c?'call':''),
+    h('div',{cls:'bd'},h('div',{cls:'q'},q),h('div',{cls:'pair'},o.map(([l,rs],i)=>h('button',{cls:i===0?'go':'',on:()=>pickReason(rs)},l)))))}
+function endedCard(a){const c=lastCall(a),joined=c&&c.joined;
+  const res=h('div',{cls:'pair'},[['reached','Reached'],['no answer','No answer'],['transferred','Transferred']].map(([v,l])=>h('button',{'aria-pressed':String(c.res===v),on:()=>setRes(v)},l)));
+  const title=!joined&&a.task?a.task:'Call ended',sub=len((c.end-c.start)/1000);
+  let rest;
+  if(joined)rest=[h('div',{cls:'q'},'Then'),h('div',{cls:'pair'},h('button',{id:'backTask',on:()=>{afterEnded();render()}},'Back to task'),h('button',{id:'taskDone',on:()=>{afterEnded();finish()}},'Task done')),
+    h('button',{cls:'dim',id:'newUp',style:'width:100%;background:#2a303b;color:var(--mute)',on:()=>{ui.newOpen=!ui.newOpen;render()}},'Something new came up '+(ui.newOpen?'▴':'▾')),
+    ui.newOpen?chips(ordered('call'),somethingNew,null,'new'):null];
+  else if(!a.task)rest=[h('div',{cls:'q'},'What was it about?'),chips(ordered('call'),pickTask,null,'call')];
+  else if(SHARED[a.task]&&!a.reason){const[q,o]=SHARED[a.task];rest=[h('div',{cls:'q'},q),h('div',{cls:'pair'},o.map(([l,rs])=>h('button',{on:()=>pickReason(rs)},l)))]}
+  else rest=[h('div',{cls:'q'},'Did it make work?'),h('div',{cls:'opts'},
+    h('button',{id:'noWork',on:()=>{a.outcome='call only';afterEnded();finish()}},'No, all done'),
+    h('button',{id:'workNow',on:()=>{afterEnded();render()}},'Yes, start the task now'),
+    h('button',{id:'workLater',on:laterPaused},'Yes, later (paused)'))];
+  return h('div',{cls:'card'},header(title,sub,null,null,null,false),h('div',{cls:'bd'},res,rest))}
+function nameCard(a){const inp=h('input',{id:'nameIn',placeholder:'Type a name',maxlength:'80',autocomplete:'off'});
+  const box=h('div',{cls:'opts',id:'sugs'});
+  const fill=()=>box.replaceChildren(...suggestions(inp.value).map(([n,s])=>h('button',{on:()=>setName(n)},h('span',{cls:'ell'},n),h('small',null,s))));
+  inp.oninput=fill;inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();setName(inp.value)}};fill();
+  return h('div',{cls:'card'},header('Who was it for?',a.task,null,null,xBtn(),false),
+    h('div',{cls:'bd'},box,h('div',{cls:'row2'},inp,h('button',{cls:'go',id:'nameOk',style:'flex:none',on:()=>setName(inp.value)},'OK')),h('span',{cls:'hint'},'Needed before Done. It is a label to read, not a file link.')))}
+function outcomeCard(a){const t=a.task,head=header(t+' done',null,'work','',xBtn());let body;
+  if(t==='Price Delivery')body=[h('div',{cls:'q'},'What did the customer say?'),h('div',{cls:'opts'},
+    h('button',{cls:'go',id:'oBuy',on:()=>outcome('buying')},'Buying',h('small',null,'→ Sale')),
+    h('button',{id:'oReq',on:()=>outcome('requote')},'Wants a requote',h('small',null,'→ Requote')),
+    h('button',{id:'oThink',on:()=>outcome('thinking')},'Thinking',h('small',null,'→ follow-up date')),
+    h('button',{id:'oNot',on:()=>outcome('notint')},'Not interested',h('small',null,'closed')))];
+  else if(t==='Cancellation')body=[h('div',{cls:'pair'},h('button',{id:'oCan',on:()=>outcome('cancelled')},'Cancelled'),h('button',{id:'oKept',on:()=>outcome('kept')},'Kept'))];
+  else if(t==='Validation')body=[h('div',{cls:'pair'},h('button',{cls:'go',id:'oVal',on:()=>outcome('validated')},'Validated'),h('button',{id:'oDocs',on:()=>outcome('needsdocs')},'Needs docs'))];
+  else{const nx=usualNext(t);body=[h('div',{cls:'q'},'Next?'),h('div',{cls:'opts'},
+    h('button',{cls:'go',id:'oNext',on:()=>nextTask(nx)},nx,h('small',null,'usual next')),
+    h('button',{id:'oFin',on:()=>outcome('finished')},'Nothing, finished'),
+    h('button',{id:'oWait',on:()=>outcome('waiting')},'Paused, waiting on someone'),
+    h('button',{cls:'dim',style:'background:#2a303b;color:var(--mute)',on:()=>{ui.more=ui.more==='next'?false:'next';render()}},'Something else '+(ui.more==='next'?'▴':'▾'))),
+    ui.more==='next'?h('div',{cls:'chips'},ordered('task').filter(x=>x!==nx).map(x=>h('button',{on:()=>nextTask(x)},x))):null]}
+  return h('div',{cls:'card'},head,h('div',{cls:'bd'},body))}
+function followCard(a){const think=ui.follow==='thinking';
+  return h('div',{cls:'card'},header(think?'Follow up when?':'Remind me',a.name,null,null,ib('x','x','Back',()=>{ui.follow=null;render()}),false),
+    h('div',{cls:'bd'},h('div',{cls:'opts'},FOLLOW[ui.follow].map(([l],i)=>h('button',{on:()=>follow(i)},l))),
+      h('span',{cls:'hint'},think?'Opens a paused chase task with a reminder.':'The task waits; you get a reminder.')))}
+function detailCard(a){const c=liveCall(a);
+  const nm=h('input',{id:'dName',placeholder:'Name (needed before Done)',maxlength:'80',value:a.name||''});nm.oninput=()=>{a.name=nm.value;touch(a)};
+  const nt=h('input',{id:'dNote',placeholder:'Note',maxlength:'300',value:a.note||''});nt.oninput=()=>{a.note=nt.value;touch(a)};
+  return h('div',{cls:'card'},header(a.task||'Task',a.reason,c?'call':'work',c?'call':'',ib('min','x','Back',()=>{ui.card=null;render()}),c?'call':''),
+    h('div',{cls:'bd'},nm,nt,
+      h('div',{cls:'row2'},h('button',{on:()=>{a.task='';a.reason='';ui.card=null;touch(a);render()}},'Change task'),h('button',{id:'dPause',on:()=>{if(c){toast('End the call first.');return}ui.card=null;pause(a);resumeAfter(a);render()}},'Pause')),
+      h('div',{cls:'row2'},h('button',{id:'dWait',on:()=>{if(c){toast('End the call first.');return}ui.card='outcome';ui.follow='waiting';render()}},'Waiting…'),h('button',{cls:'go',id:'dDone',on:()=>{ui.card=null;finish()}},'Done')),
+      h('div',{cls:'row2'},h('button',{cls:'link',on:()=>{ui.card='list';render()}},'Open tasks ('+openRows().length+')'),h('button',{cls:'link danger',id:'dDiscard',on:discard},ui.sure?'Tap again to discard':'Discard task'))))}
+function listCard(){const rows=openRows(),done=S.rows.filter(r=>r.state==='done'&&new Date(r.doneAt).toDateString()===new Date().toDateString()).length;
+  return h('div',{cls:'card'},header('Open tasks',rows.length+' open · '+done+' done today',null,null,xBtn(),'held'),
+    h('div',{cls:'bd'},rows.length?h('div',{cls:'opts',id:'openList'},rows.map(r=>h('button',{on:()=>resumeRow(r),title:'Carry on with this task'},
+      h('span',{cls:'ell'},(r.name?r.name+' · ':'')+(r.task||'no task')),h('small',null,r.state==='waiting'?(r.remindAt?'remind '+hm(r.remindAt):'waiting'):'paused')))):h('span',{cls:'hint'},'Nothing paused or waiting.')))}
+function menuCard(){const n=openRows().length;
+  return h('div',{cls:'card'},header('B&F Logger',cfg.agent||'',null,null,xBtn(),false),
+    h('div',{cls:'bd'},setupNote(),h('div',{cls:'opts'},
+      h('button',{id:'mList',on:()=>{ui.card='list';render()}},'Open tasks',h('small',null,String(n))),
+      h('button',{id:'mSet',on:()=>{ui.card='settings';ui.setMsg='';render()}},'Settings'),
+      D?.window?h('button',{id:'mPin',on:togglePin},'Keep on top',h('small',null,cfg.pin&&perms.overlay==='granted'?'on':'off')):null,
+      D?.window?h('button',{on:()=>D.window.hide().catch(()=>{})},'Hide window',h('small',null,'Ctrl+Shift+K brings it back')):null),
+      h('p',{cls:lastErr?'err':'msg',id:'sync'},syncText())))}
+function setupNote(){const miss=D?.fs?['overlay','shortcuts','full-access'].filter(k=>perms[k]!=='granted'):[];
+  return miss.length?h('div',{cls:'setup'},h('span',null,'Allow on-top, the Ctrl+Shift+K key and sending to your sheet.'),h('button',{on:askPerms},'Allow')):null}
+function settingsCard(){const f=(id,l,v,t)=>h('label',{cls:'f'},l,h('input',{id,value:v||'',type:t||'text',autocomplete:'off'}));
+  return h('div',{cls:'card'},header('Settings',null,null,null,xBtn(),false),
+    h('div',{cls:'bd'},f('sUrl','Sheet link (Apps Script web app URL)',cfg.url),f('sSecret','Secret',cfg.secret,'password'),
+      h('div',{cls:'row2'},f('sAgent','Agent code',cfg.agent),f('sSheet','Sheet tab',cfg.sheet)),
+      h('div',{cls:'row2'},h('button',{cls:'go',id:'saveSet',on:()=>{readSet();ui.card=null;render();sendAll()}},'Save'),h('button',{id:'testSet',on:()=>{readSet();testLink()}},'Test link')),
+      h('p',{cls:'msg',id:'setMsg'},ui.setMsg||syncText())))}
+function readSet(){cfg.url=$('#sUrl').value.trim();cfg.secret=$('#sSecret').value.trim();cfg.agent=$('#sAgent').value.trim().slice(0,20);cfg.sheet=$('#sSheet').value.trim()||'TEST-LOG';saveCfg()}
+async function testLink(){const say=t=>{ui.setMsg=t;const m=$('#setMsg');if(m)m.textContent=t};
+  if(!D?.fs){say('Sending works only in the installed desktop app.');return}
+  if(perms['full-access']!=='granted'){await askPerms();if(perms['full-access']!=='granted'){say('Allow full access first (the app uses curl to reach Google).');return}}
+  say('Testing…');try{const j=await post({secret:cfg.secret,sheet:cfg.sheet,ping:true});if(j.lists){cfg.lists={...j.lists,at:Date.now()};saveCfg()}
+    say('Connected to '+j.sheet+' ✓');lastErr='';sendAll()}catch(e){say(e.message)}}
+function focusIn(){setTimeout(()=>{const i=$('#nameIn');if(i)i.focus()},30)}
+
+/* timers update every second without re-rendering */
+function tick(){const a=act(),c=liveCall(a),lc=lastCall(a);
+  for(const e of document.querySelectorAll('[data-t]')){const k=e.dataset.t;e.textContent=k==='call'?(c?clock(Date.now()-c.start):lc&&lc.end?clock(lc.end-lc.start):'0:00'):clock(a?workMs(a):0)}}
+setInterval(tick,1000);
+
+/* window size follows the content; the bottom-right corner stays put */
+let lastH=0,fitT;function fit(){if(!D?.window)return;clearTimeout(fitT);fitT=setTimeout(()=>{const hgt=Math.ceil($('#w').getBoundingClientRect().height);
+  if(hgt&&hgt!==lastH){lastH=hgt;D.window.place({pin:'bottom_right',width:WIDTH,height:hgt}).catch(()=>{lastH=0})}},40)}
+
+/* reminders for waiting tasks */
+setInterval(()=>{const now=Date.now(),due=S.rows.filter(r=>r.state==='waiting'&&r.remindAt&&r.remindAt<=now&&!r.reminded);if(!due.length)return;
+  due.forEach(r=>{r.reminded=true;notify('Follow-up due: '+(r.task||'task')+(r.name?' · '+r.name:''))});save();D?.window?.show().catch(()=>{})},15000);
+/* while working, note the time each minute (used if the app is closed mid-task) */
+setInterval(()=>{if(act()){S.saved=Date.now();try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}},60000);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&['menu','list','settings','detail'].includes(ui.card)){ui.card=null;render()}});
+
+/* ---- desktop app ---- */
+function notify(body){if(perms.notifications==='granted')D?.notification?.show({body}).catch(()=>toast(body));else toast(body)}
+const PLAIN={minWidth:200,minHeight:40},PIN={frame:false,alwaysOnTop:true,dragHeight:0,minWidth:200,minHeight:40,hasShadow:true,resizable:false};
+function winOpts(){return cfg.pin&&perms.overlay==='granted'?PIN:PLAIN}
+function setWin(){return D.window.setOptions(winOpts()).catch(()=>{})}
+async function togglePin(){if(perms.overlay!=='granted'){await askPerms();if(perms.overlay!=='granted')return}cfg.pin=!cfg.pin;saveCfg();setWin()}
+function icon(){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+  const g=x.createLinearGradient(0,0,256,256);g.addColorStop(0,'#2b3240');g.addColorStop(1,'#1d222b');x.fillStyle=g;x.beginPath();x.roundRect(0,0,256,256,56);x.fill();
+  const bar=(y,col)=>{x.fillStyle='#363e4d';x.beginPath();x.roundRect(40,y,176,44,12);x.fill();x.fillStyle=col;x.beginPath();x.arc(70,y+22,10,0,7);x.fill()};
+  bar(52,'#2fbf71');bar(106,'#5bc0f8');bar(160,'#f0c35a');return c.toDataURL('image/png')}
+async function askPerms(){try{perms=await D.permissions.request(['overlay','shortcuts','notifications','full-access'])}catch(e){}await applyPerms();render()}
+let keyDone=false;
+async function applyPerms(){
+  if(perms.shortcuts==='granted'&&!keyDone){keyDone=true;D.globalShortcut.register('CmdOrCtrl+Shift+K',()=>{D.window.show().catch(()=>{})}).catch(()=>{keyDone=false})}
+  if(perms['full-access']==='granted'&&!home){home=(await D.os.homedir().catch(()=>'')).replace(/\\/g,'/');await restore();render();sendAll()}
+  if(perms.overlay==='granted'&&cfg.pin)setWin()}
+window.addEventListener('focus',async()=>{if(!D?.fs)return;perms=await D.permissions.state().catch(()=>perms);applyPerms()});
+render();
+(async()=>{
+  try{D=await claude.use('desktop')}catch(e){D=null}
+  if(!D?.fs){const st=await D?.install?.state().catch(()=>null);const open=st==='installed'&&D.install.open;
+    if(st==='available'||open){const b=$('#instBtn');b.hidden=false;b.textContent=open?'Open the app':'Install as app';b.onclick=()=>D.install[open?'open':'request']().catch(()=>{})}
+    return}
+  document.documentElement.classList.add('app');$('#pre').hidden=true;
+  D.app.dock.setIcon(icon()).catch(()=>{});
+  perms=await D.permissions.state().catch(()=>({}));
+  await setWin();
+  if(!cfg.placed)await D.window.place({anchor:'bottom_right',margin:16,width:WIDTH,height:52}).then(()=>{cfg.placed=true;saveCfg()}).catch(()=>{});
+  await applyPerms();render();
+})();
+if(/[?&#]t3st\b/.test(location.href))window.__t={S:()=>S,ui,cfg,act,rowFor,openRows};
+}
+</script>
+</body>
+</html>
