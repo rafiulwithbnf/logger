@@ -477,6 +477,7 @@ html[data-look=glass] .pane button:not(.lk):not(#discardBtn):not(.list li button
   <div class="two"><label>Secret<input id="sSecret"></label><label>Agent code<input id="sAgent"></label></div>
   <label>Send to tab<input id="sSheet" list="sheetTabs" placeholder="your tab name" autocomplete="off"><datalist id="sheetTabs"><option value="TEST-LOG"><option value="AGENT-ACTIVITY-LOG"></datalist></label>
   <label>Look<select id="sLook"><option value="glass">Glass</option><option value="clear">Clear glass (see-through)</option><option value="classic">Classic</option></select></label>
+  <label>Colours<select id="sTheme"><option value="">Same as Windows</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
   <label>Extra tasks, one per line (not in the sheet's dropdown: saved in NOTE)<textarea id="sTasks"></textarea></label>
   <p class="msg" id="sheetTasks"></p>
   <div class="row3"><button class="pri" id="saveSet">Save</button><button id="testBtn">Test link</button></div>
@@ -497,7 +498,7 @@ const EXTRA_TASKS=['Price update','File cross-check'];          /* tasks the she
 const RENAME={'On casuality info':'On casualty info'};
 const REASONS=['No answer','Customer reply','DA / insurer','Documents'];
 const STEPS=[null,15,30,60,120,240,'tmrw'];
-function applyLook(){const h=document.documentElement;h.dataset.look=cfg.look==='clear'?'glass':cfg.look;h.classList.toggle('clear',cfg.look==='clear')}
+function applyLook(){const h=document.documentElement;if(cfg.theme)h.dataset.theme=cfg.theme;else delete h.dataset.theme;h.dataset.look=cfg.look==='clear'?'glass':cfg.look;h.classList.toggle('clear',cfg.look==='clear')}
 /* window options: always built the same way from settings, so the window never reloads in a loop */
 function winOpts(){const clear=cfg.look==='clear'&&perms.overlay==='granted';
   if(clear)return {...PIN,alwaysOnTop:!!cfg.pin,transparent:true};return cfg.pin&&perms.overlay==='granted'?PIN:PLAIN}
@@ -923,8 +924,8 @@ document.addEventListener('keydown',e=>{
     [...$('#sug').children].forEach((li,i)=>li.setAttribute('aria-selected',String(i===sugIdx)))}
   else if((e.key==='Enter'||e.key==='Tab')&&sugIdx>-1){e.preventDefault();pickSug(sugIdx)}
   else if(e.key==='Escape')hideSug()});
-function fillSet(){$('#sUrl').value=cfg.url;$('#sSecret').value=cfg.secret;$('#sAgent').value=cfg.agent;$('#sSheet').value=cfg.sheet;$('#sLook').value=cfg.look;$('#sTasks').value=(cfg.extra||[]).join('\n');$('#sheetTasks').textContent=(cfg.lists&&cfg.lists.TASK_AT_HAND?'From your sheet: ':'Built in (connect to update): ')+sheetTasks().length+' tasks';$('#setMsg').textContent=''}
-function readSet(){cfg.url=$('#sUrl').value.trim();cfg.secret=$('#sSecret').value.trim();cfg.agent=$('#sAgent').value.trim()||(SA?'':'MRi324');cfg.sheet=$('#sSheet').value.trim()||'TEST-LOG';{const was=cfg.look;cfg.look=$('#sLook').value;applyLook();if((was==='clear')!==(cfg.look==='clear')&&D?.window)setWin()}
+function fillSet(){$('#sUrl').value=cfg.url;$('#sSecret').value=cfg.secret;$('#sAgent').value=cfg.agent;$('#sSheet').value=cfg.sheet;$('#sLook').value=cfg.look;$('#sTheme').value=cfg.theme||'';$('#sTasks').value=(cfg.extra||[]).join('\n');$('#sheetTasks').textContent=(cfg.lists&&cfg.lists.TASK_AT_HAND?'From your sheet: ':'Built in (connect to update): ')+sheetTasks().length+' tasks';$('#setMsg').textContent=''}
+function readSet(){cfg.url=$('#sUrl').value.trim();cfg.secret=$('#sSecret').value.trim();cfg.agent=$('#sAgent').value.trim()||(SA?'':'MRi324');cfg.sheet=$('#sSheet').value.trim()||'TEST-LOG';{const was=cfg.look;cfg.look=$('#sLook').value;cfg.theme=$('#sTheme').value;applyLook();if((was==='clear')!==(cfg.look==='clear')&&D?.window)setWin()}
   cfg.extra=$('#sTasks').value.split('\n').map(s=>s.trim()).filter(Boolean);saveCfg()}
 async function testLink(){const m=$('#setMsg');
   if(!D?.fs){m.textContent='Sending works only in the installed desktop app.';return}
