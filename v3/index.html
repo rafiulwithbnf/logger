@@ -446,8 +446,16 @@ function tick(){const a=act(),c=liveCall(a),lc=lastCall(a);
 setInterval(tick,1000);
 
 /* window size follows the content; the bottom-right corner stays put */
-let lastH=0,fitT;function fit(){if(!D?.window)return;clearTimeout(fitT);fitT=setTimeout(()=>{const hgt=Math.ceil($('#w').getBoundingClientRect().height);
-  if(hgt&&hgt!==lastH){lastH=hgt;D.window.place({pin:'bottom_right',width:WIDTH,height:hgt}).catch(()=>{lastH=0})}},40)}
+let fitT,fitBusy=false;function fit(){if(!D?.window)return;clearTimeout(fitT);fitT=setTimeout(fitNow,40)}
+async function fitNow(){if(fitBusy)return;const hgt=Math.ceil($('#w').getBoundingClientRect().height);if(!hgt)return;fitBusy=true;
+  try{const b=D.window.getBounds?await D.window.getBounds():null;
+    /* outer size = content + any title bar or border the window has */
+    const cw=b?b.width-window.innerWidth:0,ch=b?b.height-window.innerHeight:0,W=WIDTH+cw,H=hgt+ch;
+    if(Math.abs(window.innerHeight-hgt)>2||Math.abs(window.innerWidth-WIDTH)>2){
+      if(b&&D.window.setBounds)await D.window.setBounds({x:b.x+b.width-W,y:b.y+b.height-H,width:W,height:H}).catch(()=>D.window.place({pin:'bottom_right',width:W,height:H}));
+      else await D.window.place({pin:'bottom_right',width:W,height:H})}}
+  catch(e){}fitBusy=false}
+setInterval(()=>{if(D?.window&&!document.hidden)fitNow()},1500);
 
 /* reminders for waiting tasks */
 setInterval(()=>{const now=Date.now(),due=S.rows.filter(r=>r.state==='waiting'&&r.remindAt&&r.remindAt<=now&&!r.reminded);if(!due.length)return;
@@ -458,7 +466,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&['menu','list','set
 
 /* ---- desktop app ---- */
 function notify(body){if(perms.notifications==='granted')D?.notification?.show({body}).catch(()=>toast(body));else toast(body)}
-const PLAIN={minWidth:200,minHeight:40},PIN={frame:false,alwaysOnTop:true,dragHeight:0,minWidth:200,minHeight:40,hasShadow:true,resizable:false};
+const PLAIN={minWidth:200,minHeight:40},PIN={frame:false,alwaysOnTop:true,dragHeight:0,minWidth:200,minHeight:40,hasShadow:true};
 function winOpts(){return cfg.pin&&perms.overlay==='granted'?PIN:PLAIN}
 function setWin(){return D.window.setOptions(winOpts()).catch(()=>{})}
 async function togglePin(){if(perms.overlay!=='granted'){await askPerms();if(perms.overlay!=='granted')return}cfg.pin=!cfg.pin;saveCfg();setWin()}
@@ -483,7 +491,7 @@ render();
   D.app.dock.setIcon(icon()).catch(()=>{});
   perms=await D.permissions.state().catch(()=>({}));
   await setWin();
-  if(!cfg.placed)await D.window.place({anchor:'bottom_right',margin:16,width:WIDTH,height:52}).then(()=>{cfg.placed=true;saveCfg()}).catch(()=>{});
+  if(!cfg.placed)await D.window.place({anchor:'bottom_right',margin:16,width:WIDTH,height:56}).then(()=>{cfg.placed=true;saveCfg()}).catch(()=>{});
   await applyPerms();render();
 })();
 if(/[?&#]t3st\b/.test(location.href))window.__t={S:()=>S,ui,cfg,act,rowFor,openRows};
