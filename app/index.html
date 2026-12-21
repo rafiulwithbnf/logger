@@ -52,6 +52,7 @@ html[data-look=glass] .bar .qb.in{color:var(--green)}html[data-look=glass] .bar 
 body:not([data-view=job]) .qb{display:none}
 .app-only{display:none!important}html.app .app-only{display:inline-flex!important}
 .pane{flex:1;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:4px}
+.pane>*{flex-shrink:0}   /* keep each part its natural height: the window fits them (21 Dec) */
 
 /* home */
 .setup{background:light-dark(#fff4d4,#3a3015);border-radius:5px;padding:4px 6px;font-size:11px;display:flex;gap:5px;align-items:center}
@@ -338,19 +339,6 @@ html[data-look=glass] #job .fields .two{gap:0!important}
 .hrow .counts{flex:none!important;width:100%}
 @media(max-width:250px){.bar{justify-content:flex-end!important}}
 .rch{display:flex;justify-content:space-between;margin-top:10px}
-.recent li{gap:8px!important}
-.recent .rd{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none}
-.recent .rd svg{width:12px;height:12px}
-.recent .rd.in{background:rgba(16,185,129,.2);color:light-dark(#047857,#6EE7B7)}
-.recent .rd.out{background:rgba(59,130,246,.2);color:light-dark(#1D4ED8,#93C5FD)}
-.recent .rd.na{opacity:.55}
-.recent .rsub{display:flex;gap:5px;align-items:center;margin-top:2px;font-size:10px;color:var(--mute);min-width:0}
-.recent .tag{font-size:9.5px;padding:1px 6px;border-radius:6px;background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.08));color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62%}
-.recent .rna{color:#f59e0b}.recent .rlive{color:light-dark(#16a34a,#4ade80)}
-.recent .rt{font-size:10px;color:var(--mute);flex:none}
-.recent .who{flex:1;min-width:0}
-.list.recent li .who .rsub span{font-size:10px}.list.recent li .who .rsub .tag{font-size:9.5px;line-height:1.5}
-.list.recent li{padding-top:6px!important;padding-bottom:6px!important}
 /* scrollbar: hairline, only visible while hovering the list (owner, 18 Dec) */
 ::-webkit-scrollbar{width:3px;height:3px;background:transparent}
 ::-webkit-scrollbar-track{background:transparent}
@@ -791,19 +779,6 @@ function hints(){const d=el('div','hints');d.append(el('div','ht','Nothing open.
   for(const [i,cls,t] of [['cin','in','A call comes in'],['cout','out','You call someone'],['task','task','Work without a call']]){
     const r=el('div','hr'),ic=el('span','hi '+cls);ic.dataset.i=i;r.append(ic,el('span','',t));d.append(r)}
   d.append(el('div','hn','Then type the name, pick the task, press Done.'));d.querySelectorAll('[data-i]').forEach(x=>x.innerHTML=svg(x.dataset.i));return d}
-/* home: the last 20 calls, newest first (direction, name, task, length, time) */
-function recentCalls(){const all=[];for(const r of S.rows)for(const c of r.calls||[])all.push([r,c]);
-  if(!all.length)return [];
-  all.sort((a,b)=>b[1].start-a[1].start);const n=all.filter(([,c])=>today(c.start)).length;
-  const h=el('div','gh rch');h.append(el('span','','Recent calls'),el('span','','today '+n));
-  const ul=el('ul','list recent');
-  for(const [r,c] of all.slice(0,20)){const li=el('li'),na=c.res==='no answer',live=!c.end;
-    const d=el('span','rd '+c.dir+(na?' na':''));d.innerHTML=svg(c.dir==='in'?'cin':'cout');
-    const who=el('div','who');if(isOpen(r)){who.dataset.open=r.id;who.title='Open this job'}
-    const sub=el('div','rsub');sub.append(el('span','tag',(RENAME[r.task]||r.task)||'No task'),el('span',na?'rna':live?'rlive':'',na?'no answer':live?'on call':len((c.end-c.start)/1000)));
-    who.append(el('b','nm',r.name||r.num||'Unknown caller'),sub);
-    li.append(d,who,el('span','rt',hm(c.start)));ul.append(li)}
-  return [h,ul]}
 function render(){
   const a=act();
   if(ui.view==='settings'){show('settings');renderBar();return}
@@ -817,7 +792,7 @@ function render(){
   if(ui.view==='wait')renderWait(a);
   if(ui.view==='link')renderLink();
   if(ui.view==='next')renderNext();
-  renderBar()}
+  renderBar();fit()}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function iconBtn(cls,icon,label,data){const b=el('button',cls);b.innerHTML=svg(icon,11);b.setAttribute('aria-label',label);b.title=label;Object.assign(b.dataset,data);return b}
 function row(r,mode){const li=el('li'),who=el('div','who');who.dataset.open=r.id;who.title='Open this job';
@@ -848,7 +823,6 @@ function renderHome(){
   else if(ui.filter==='sort')parts=group('CALLS TO SORT',sort.sort((a,b)=>b.start-a.start),'sort');
   else parts=[...group('DUE NOW',dueNow,'open'),...group('WAITING',waiting,'open'),...group('PAUSED',paused,'open'),...(ui.filter==='all'?group('CALLS TO SORT',sort,'sort'):[])];
   if(!parts.length)parts=[Object.assign(el('div','emptyNote'),{textContent:ui.filter==='done'?'Nothing done yet today.':'Nothing open.'})];
-  if(ui.filter!=='done')parts.push(...recentCalls());
   $('#lists').replaceChildren(...parts)}
 function renderJob(a){
   const back=ui.returnTo&&S.rows.find(x=>x.id===ui.returnTo&&x.state==='paused');
@@ -959,6 +933,21 @@ async function testLink(){const m=$('#setMsg');
     if(j.lists){cfg.lists={...j.lists,at:Date.now()};saveCfg();S.rows.forEach(r=>delete r.errV)}
     m.textContent='Connected to '+j.sheet+' ✓'+(j.lists?' · '+sheetTasks().length+' tasks read from the sheet':' · deploy the new script to read its task list');lastErr='';sendAll()}catch(e){m.textContent=e.message}}
 setInterval(tick,1000);
+/* window height follows what is on screen (owner, 21 Dec: keep the window minimal); width stays as the user set it,
+   the bottom-right corner stays put. Long lists still scroll, up to 80% of the screen. */
+let fitT,fitBusy=false;function fit(){if(!D?.window)return;clearTimeout(fitT);fitT=setTimeout(fitNow,40)}
+function contentHeight(){const pane=[...document.querySelectorAll('.pane')].find(x=>!x.hidden);if(!pane)return 0;
+  const kids=[...pane.children].filter(k=>k.offsetParent!==null);if(!kids.length)return 0;
+  const pr=pane.getBoundingClientRect(),cs=getComputedStyle(pane);
+  const bottom=Math.max(...kids.map(k=>k.getBoundingClientRect().bottom))+pane.scrollTop-pr.top+parseFloat(cs.paddingBottom);
+  return Math.ceil(window.innerHeight-pane.clientHeight+bottom)}
+async function fitNow(){if(fitBusy||document.hidden||!D?.window?.getBounds)return;let hgt=contentHeight();if(!hgt)return;
+  hgt=Math.min(hgt,Math.max(400,Math.round((screen.availHeight||900)*.8)));if(Math.abs(window.innerHeight-hgt)<=2)return;fitBusy=true;
+  try{const b=await D.window.getBounds(),H=hgt+(b.height-window.innerHeight);
+    if(D.window.setBounds)await D.window.setBounds({x:b.x,y:b.y+b.height-H,width:b.width,height:H});
+    else await D.window.place({pin:'bottom_right',width:b.width,height:H})}catch(e){}
+  fitBusy=false}
+setInterval(fitNow,1500);
 /* "still working?" after 45 min of work time with no press or typing in the app */
 const STILL_MS=45*60e3,STILL_WAIT=5*60e3;let lastInteract=Date.now();
 ['pointerdown','keydown','input'].forEach(t=>document.addEventListener(t,()=>{lastInteract=Date.now()},true));
