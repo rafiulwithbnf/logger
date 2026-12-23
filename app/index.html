@@ -486,6 +486,7 @@ html[data-look=glass] .pane button:not(.lk):not(#discardBtn):not(.list li button
   <label>Apps Script web app link<input id="sUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
   <div class="two"><label>Secret<input id="sSecret"></label><label>Agent code<input id="sAgent"></label></div>
   <label>Send to tab<input id="sSheet" list="sheetTabs" placeholder="your tab name" autocomplete="off"><datalist id="sheetTabs"><option value="TEST-LOG"><option value="AGENT-ACTIVITY-LOG"></datalist></label>
+  <label>Dashboard code<input id="sDash" type="password" placeholder="paste it from the dashboard" autocomplete="off"></label>
   <label>Look<select id="sLook"><option value="glass">Glass</option><option value="clear">Clear glass (see-through)</option><option value="classic">Classic</option></select></label>
   <label>Colours<select id="sTheme"><option value="">Same as Windows</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
   <label>Extra tasks, one per line (not in the sheet's dropdown: saved in NOTE)<textarea id="sTasks"></textarea></label>
@@ -634,7 +635,7 @@ function discard(){const a=act();if(!a)return;
   // a mistake: remove it completely (not Done, not counted); delete its sheet row if it was sent
   const id=a.key||a.inflight||(a.sentV>0||sending?a.taskId:'');
   if(id)S.dels.push({key:id,into:'',reason:'discarded by agent'});
-  S.rows.splice(S.rows.indexOf(a),1);ui.mode='normal';ui.view='home';
+  dropDash(a);S.rows.splice(S.rows.indexOf(a),1);ui.mode='normal';ui.view='home';
   const back=ui.returnTo&&S.rows.find(x=>x.id===ui.returnTo&&x.state==='paused');ui.returnTo=null;
   if(back){back.state='working';ui.view='job';ui.peek=false;touch(back)}else{save();sendSoon()}
   render();toast('Discarded.')}
@@ -692,7 +693,7 @@ function linkCall(src,tgt,open){
   if(!tgt.name&&src.name)tgt.name=src.name;if(!tgt.num&&src.num)tgt.num=src.num;
   if(src.note)tgt.note=(tgt.note?tgt.note+' ':'')+src.note;
   if(src.key||src.sentV>0||sending)S.dels.push({key:src.key||src.taskId,into:''});
-  const wasWorking=src.state==='working';S.rows.splice(S.rows.indexOf(src),1);
+  const wasWorking=src.state==='working';dropDash(src);S.rows.splice(S.rows.indexOf(src),1);
   if(open||wasWorking){const cur=act();if(cur&&cur!==tgt)setAside(cur);tgt.state='working';ui.view='job';ui.peek=false;ui.mode=liveCall(tgt)?'normal':(tgt.task?'ask2':'normal')}
   else ui.view='home';
   S.dels.forEach(d=>{if(!d.into&&!d.reason)d.into=tgt.taskId});touch(tgt);render();toast('Call added to '+(tgt.name||'that job')+'.')}
@@ -734,7 +735,7 @@ function pickSug(i){const p=sugItems[i],a=act();if(!p||!a)return;hideSug();
   a.name=p.name;$('#lName').value=p.name;if(!a.num&&p.num){a.num=p.num;$('#lNum').value=p.num}touch(a);renderJobState();$('#lTask').focus()}
 
 /* ---- sending: Windows curl through the desktop app ---- */
-let sendT;function sendSoon(){clearTimeout(sendT);sendT=setTimeout(sendAll,1200)}
+let sendT;function sendSoon(){clearTimeout(sendT);sendT=setTimeout(()=>{sendAll();sendDash()},1200)}
 async function post(body){
   // the body goes to curl on stdin (@-): no temp file, so macOS folder privacy can't block it
   const curl=(await D.os.platform())==='win32'?'curl.exe':'curl';
@@ -772,6 +773,36 @@ async function sendAll(){
     lastErr=refused.length?(refused[0].name||'A row')+': '+refused[0].err:'';
   }catch(e){lastErr=e.message;setTimeout(sendAll,60000)}
   sending=false;renderBar();if(!lastErr&&(S.rows.some(r=>dirty(r)&&r.errV!==r.v)||S.dels.length))sendSoon()}
+/* ---- the Performance Dashboard: each task is also saved there. Never a customer's name, number or note ----
+   The code from the dashboard holds its address, the site's public key and this person's own key. */
+function readDash(t){t=t.trim();if(!t)return null;
+  try{const o=JSON.parse(atob(t.replace(/\s+/g,'').replace(/^BNF1\./,'')));
+    /* these go into a command line, so only the exact shapes expected are let through */
+    if(/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(o.u)&&/^[\w.-]{3,600}$/.test(o.a)&&/^[0-9a-f]{64}$/.test(o.k))return{u:o.u,a:o.a,k:o.k,t}}catch(e){}
+  return false}
+const canDash=()=>!!(D?.fs&&perms['full-access']==='granted'&&cfg.dash);
+function dashEntry(r){const done=r.state==='done',iso=t=>new Date(t).toISOString();
+  return{id:r.id,version:r.v||0,task:String(RENAME[r.task]||r.task||'').slice(0,60),state:r.state,sale:done&&isSale(r),started_at:iso(r.start),
+    done_at:done?iso(r.doneAt||r.start):null,work_seconds:Math.min(604800,Math.max(0,Math.round((workMs(r)||0)/1000))),
+    calls:(r.calls||[]).slice(-200).map(c=>({dir:c.dir,at:iso(c.start),sec:c.end?Math.max(0,Math.round((c.end-c.start)/1000)):0,res:c.res||''}))}}
+async function postDash(entry){const d=cfg.dash,curl=(await D.os.platform())==='win32'?'curl.exe':'curl';
+  const res=await D.childProcess.exec(`${curl} -sL --max-time 30 -H "Content-Type: application/json" -H "apikey: ${d.a}" --data-binary @- "${d.u}/rest/v1/rpc/log_work"`,{timeout:35000,input:JSON.stringify({p_key:d.k,p_entry:entry})});
+  let j;try{j=JSON.parse(res.stdout)}catch(e){throw new Error('No reply from the dashboard')}
+  if(typeof j==='string')return j;                                    // the person's code: saved
+  const e=new Error(j&&j.code==='28000'?'The dashboard code no longer works. Make a new one in the dashboard.':(j&&(j.message||j.msg))||'The dashboard refused it');
+  e.row=!!(j&&/^(22|23)/.test(j.code||''));throw e}                    // 22/23: something about this one task, not the connection
+/* a removed task may already be on the dashboard: tell it, so it is not counted */
+function dropDash(r){if(cfg.dash&&r.dashV)(S.dashDels=S.dashDels||[]).push({...dashEntry(r),version:(r.v||0)+1,state:'discarded',done_at:null,sale:false,calls:[]})}
+let dashBusy=false,dashErr='',dashT;
+async function sendDash(){if(dashBusy||!canDash())return;dashBusy=true;clearTimeout(dashT);
+  const todo=r=>(r.dashV||0)<(r.v||0)&&r.dashBad!==r.v;
+  try{
+    for(const r of S.rows.filter(todo).sort((a,b)=>a.start-b.start)){const v=r.v;
+      try{await postDash(dashEntry(r));r.dashV=v}catch(e){if(!e.row)throw e;r.dashBad=v}}
+    while(S.dashDels&&S.dashDels.length){try{await postDash(S.dashDels[0])}catch(e){if(!e.row)throw e}S.dashDels.shift()}
+    dashErr=''}
+  catch(e){dashErr=e.message;dashT=setTimeout(sendDash,60000)}
+  dashBusy=false;save();if(!dashErr&&(S.rows.some(todo)||(S.dashDels||[]).length))dashT=setTimeout(sendDash,1200)}
 function canSend(){return !!(D?.fs&&perms['full-access']==='granted'&&cfg.url&&cfg.secret&&home&&cfg.agent)}
 async function backup(){if(!(D?.fs&&perms['full-access']==='granted'))return;try{await D.fs.mkdir('~/'+DIR,{recursive:true});await D.fs.writeFile('~/'+DIR+'/log.json',JSON.stringify(S),'utf8')}catch(e){}}
 async function restore(){try{const v=JSON.parse(await D.fs.readFile('~/'+DIR+'/log.json','utf8'));if(v&&Array.isArray(v.rows)&&(v.saved||0)>(S.saved||0)){S=v;migrate();closeStale();syncWork();try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}}catch(e){}}
@@ -780,9 +811,9 @@ async function restore(){try{const v=JSON.parse(await D.fs.readFile('~/'+DIR+'/l
 function liveState(){const a=act();if(a&&liveCall(a))return 'call';if(a)return 'work';return S.rows.some(isOpen)?'held':''}
 function renderBar(){const ls=liveState(),lv=$('#live'),fl=$('#footLive');if(ls){lv.dataset.s=ls;fl.dataset.s=ls}else{delete lv.dataset.s;delete fl.dataset.s};$('#foot b').textContent=cfg.agent||(SA?'B&F Logger':'MRi324');for(const b of [$('.bar b'),$('#foot b')]){if(ls==='call'||ls==='work')b.dataset.s=ls;else delete b.dataset.s}$('#nowLive').dataset.s=ls==='call'?'call':'work';lv.title=ls==='call'?'On a call':ls==='work'?'Working on a job':ls==='held'?'Jobs paused or waiting':'';
 const w=S.rows.filter(dirty).length+(S.dels||[]).length;const bad=S.rows.filter(r=>r.err&&r.errV===r.v);
-  $('#sync').textContent=!cfg.url?'Add the sheet link in settings':!cfg.agent?'Add your agent code in settings':!D?.fs?'Saved here · install app to send':!canSend()?'Allow access to send':lastErr?'Not sent ('+w+' waiting): '+lastErr:w?'Sending '+w+'…':lastSent?'Sent ✓ '+lastSent:'Connected';
+  $('#sync').textContent=!cfg.url&&cfg.dash?(dashErr?'Not saved to the dashboard':'Dashboard connected'):!cfg.url?'Add the sheet link in settings':!cfg.agent?'Add your agent code in settings':!D?.fs?'Saved here · install app to send':!canSend()?'Allow access to send':lastErr?'Not sent ('+w+' waiting): '+lastErr:w?'Sending '+w+'…':lastSent?'Sent ✓ '+lastSent:'Connected';
   $('#sync').title=$('#sync').textContent;$('#dot').dataset.s=lastErr?'err':w?'wait':canSend()?'ok':'off';$('#dot').title=$('#sync').textContent;
-  const eb=$('#errBox');eb.hidden=!lastErr;eb.textContent=lastErr?(bad.length&&isValErr(lastErr)?'The sheet refused '+bad.length+' row'+(bad.length>1?'s':'')+' (open it to fix; others still send). '+lastErr:'Not sent to the sheet ('+w+' waiting): '+lastErr):''}
+  const eb=$('#errBox');eb.hidden=!lastErr&&!dashErr;eb.textContent=lastErr?(bad.length&&isValErr(lastErr)?'The sheet refused '+bad.length+' row'+(bad.length>1?'s':'')+' (open it to fix; others still send). '+lastErr:'Not sent to the sheet ('+w+' waiting): '+lastErr):dashErr?'Dashboard: '+dashErr:''}
 function show(v){document.body.dataset.view=v;for(const id of ['home','job','next','wait','link','settings'])$('#'+id).hidden=id!==v}
 function growNote(){const t=$('#lNote');if(!t)return;t.style.height='auto';t.style.height=Math.min(90,Math.max(30,t.scrollHeight+2))+'px'}
 /* home with nothing open: a short reminder of what to tap */
@@ -909,9 +940,9 @@ document.addEventListener('click',e=>{
     case 'linkGo':{const src=S.rows.find(x=>x.id===ui.linkSrc),tgt=S.rows.find(x=>x.id===ui.linkSel);linkCall(src,tgt,ui.linkOpen);break}
     case 'linkBack':ui.view=act()?'job':'home';render();break;
     case 'gearBtn':if(ui.view==='settings'){ui.view=act()?'job':'home'}else{ui.view='settings';fillSet()}render();break;
-    case 'saveSet':readSet();ui.view=act()?'job':'home';render();sendSoon();break;
-    case 'testBtn':readSet();testLink();break;
-    case 'retryBtn':lastErr='';$('#setMsg').textContent='Sending…';refreshPerms().then(sendAll).then(()=>{$('#setMsg').textContent=lastErr?'Not sent: '+lastErr:!canSend()?'Cannot send yet: allow full access and fill in the link and secret.':'All rows sent ✓'});break;
+    case 'saveSet':if(!readSet()){$('#setMsg').textContent='That dashboard code is not complete. Copy it again from the dashboard.';break}ui.view=act()?'job':'home';render();sendSoon();break;
+    case 'testBtn':if(!readSet()){$('#setMsg').textContent='That dashboard code is not complete. Copy it again from the dashboard.';break}testLink();break;
+    case 'retryBtn':lastErr='';$('#setMsg').textContent='Sending…';refreshPerms().then(()=>{sendDash();return sendAll()}).then(()=>{$('#setMsg').textContent=lastErr?'Not sent: '+lastErr:!canSend()?'Cannot send yet: allow full access and fill in the link and secret.':'All rows sent ✓'});break;
     case 'permBtn':D?.permissions.manage().catch(()=>{}).then(refreshPerms);break;
   }
 });
@@ -930,15 +961,20 @@ document.addEventListener('keydown',e=>{
     [...$('#sug').children].forEach((li,i)=>li.setAttribute('aria-selected',String(i===sugIdx)))}
   else if((e.key==='Enter'||e.key==='Tab')&&sugIdx>-1){e.preventDefault();pickSug(sugIdx)}
   else if(e.key==='Escape')hideSug()});
-function fillSet(){$('#sUrl').value=cfg.url;$('#sSecret').value=cfg.secret;$('#sAgent').value=cfg.agent;$('#sSheet').value=cfg.sheet;$('#sLook').value=cfg.look;$('#sTheme').value=cfg.theme||'';$('#sTasks').value=(cfg.extra||[]).join('\n');$('#sheetTasks').textContent=(cfg.lists&&cfg.lists.TASK_AT_HAND?'From your sheet: ':'Built in (connect to update): ')+sheetTasks().length+' tasks';$('#setMsg').textContent=''}
+function fillSet(){$('#sDash').value=cfg.dash?cfg.dash.t:'';$('#sUrl').value=cfg.url;$('#sSecret').value=cfg.secret;$('#sAgent').value=cfg.agent;$('#sSheet').value=cfg.sheet;$('#sLook').value=cfg.look;$('#sTheme').value=cfg.theme||'';$('#sTasks').value=(cfg.extra||[]).join('\n');$('#sheetTasks').textContent=(cfg.lists&&cfg.lists.TASK_AT_HAND?'From your sheet: ':'Built in (connect to update): ')+sheetTasks().length+' tasks';$('#setMsg').textContent=''}
 function readSet(){cfg.url=$('#sUrl').value.trim();cfg.secret=$('#sSecret').value.trim();cfg.agent=$('#sAgent').value.trim()||(SA?'':'MRi324');cfg.sheet=$('#sSheet').value.trim()||'TEST-LOG';{const was=cfg.look;cfg.look=$('#sLook').value;cfg.theme=$('#sTheme').value;applyLook();if((was==='clear')!==(cfg.look==='clear')&&D?.window)setWin()}
-  cfg.extra=$('#sTasks').value.split('\n').map(s=>s.trim()).filter(Boolean);saveCfg()}
+  cfg.extra=$('#sTasks').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const d=readDash($('#sDash').value),was=cfg.dash&&cfg.dash.k;if(d!==false){cfg.dash=d;dashErr='';if(!d||d.k!==was)S.rows.forEach(r=>{delete r.dashV;delete r.dashBad})}
+  saveCfg();return d!==false}
 async function testLink(){const m=$('#setMsg');
   if(!D?.fs){m.textContent='Sending works only in the installed desktop app.';return}
   if(perms['full-access']!=='granted'){m.textContent='Allow "full access" first (the app uses Windows curl to reach Google).';await askPerms();if(perms['full-access']!=='granted')return}
-  m.textContent='Testing…';try{const j=await post({secret:cfg.secret,sheet:cfg.sheet,ping:true});
+  m.textContent='Testing…';let dash='';
+  if(cfg.dash){try{dash='Dashboard connected as '+await postDash(null)+' ✓';dashErr='';sendDash()}catch(e){dash='Dashboard: '+e.message}}
+  if(!cfg.url&&dash){m.textContent=dash;return}
+  dash=dash&&dash+' · ';try{const j=await post({secret:cfg.secret,sheet:cfg.sheet,ping:true});
     if(j.lists){cfg.lists={...j.lists,at:Date.now()};saveCfg();S.rows.forEach(r=>delete r.errV)}
-    m.textContent='Connected to '+j.sheet+' ✓'+(j.lists?' · '+sheetTasks().length+' tasks read from the sheet':' · deploy the new script to read its task list');lastErr='';sendAll()}catch(e){m.textContent=e.message}}
+    m.textContent=dash+'Connected to '+j.sheet+' ✓'+(j.lists?' · '+sheetTasks().length+' tasks read from the sheet':' · deploy the new script to read its task list');lastErr='';sendAll()}catch(e){m.textContent=dash+e.message}}
 setInterval(tick,1000);
 /* window height follows what is on screen (owner, 21 Dec: keep the window minimal); width stays as the user set it,
    the bottom-right corner stays put. Long lists still scroll, up to 80% of the screen. */
@@ -995,7 +1031,7 @@ async function askPerms(){try{perms=await D.permissions.request(['overlay','shor
 let keyDone=false;
 async function applyPerms(){
   if(perms.shortcuts==='granted'&&!keyDone){keyDone=true;D.globalShortcut.register('CmdOrCtrl+Shift+L',()=>{if(!liveJob())newJob('in');D.window.show().catch(()=>{});setTimeout(()=>$('#lName').focus(),60)}).catch(()=>{keyDone=false})}
-  if(perms['full-access']==='granted'&&!home){home=(await D.os.homedir().catch(()=>'')).replace(/\\/g,'/');await restore();render();sendAll()}
+  if(perms['full-access']==='granted'&&!home){home=(await D.os.homedir().catch(()=>'')).replace(/\\/g,'/');await restore();render();sendAll();sendDash()}
   const miss=['overlay','shortcuts','full-access'].filter(k=>perms[k]!=='granted');
   $('#setupNote').hidden=!miss.length;$('#setupMsg').textContent='Allow on-top, the Ctrl+Shift+L key and sending to your sheet.';
   if(perms.overlay==='granted'&&(cfg.pin||cfg.look==='clear'))setWin();
