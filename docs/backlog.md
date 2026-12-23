@@ -24,3 +24,9 @@ Ideas and fixes on hold. The owner picks what moves into a spec.
 
 ## Moved into a spec (19 Dec)
 - Style clean-up, three look fixes and the 3D buttons are covered by spec 009 (compact strip).
+
+## Colleague's feedback (owner, 23 Dec): done, tested on Linux, not on Windows
+- Window opens at 201 x 316; a size someone sets themselves afterwards is kept.
+- Home: Open and Done buttons removed; one Tasks list (Paused / Waiting) and Recent calls (back again).
+- Opens by itself when Windows starts (set once; can be turned off in Windows Settings > Apps > Startup).
+- The horizontal strip idea is parked: the owner wants the widget kept as it is for now.

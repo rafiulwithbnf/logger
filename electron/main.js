@@ -17,10 +17,22 @@ app.setAppUserModelId('com.bnf.logger');                   // Windows notificati
 // window position and size are remembered between runs
 const boundsFile = () => path.join(app.getPath('userData'), 'window.json');
 const loadBounds = () => { try { return JSON.parse(fs.readFileSync(boundsFile(), 'utf8')); } catch (e) { return null; } };
-const saveBounds = () => { try { if (win && !win.isMinimized()) fs.writeFileSync(boundsFile(), JSON.stringify(win.getBounds())); } catch (e) {} };
+const saveBounds = () => { try { if (win && !win.isMinimized()) fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getBounds(), size: 2 })); } catch (e) {} };
+const W = 201, H = 316;                                    // the standard window size (owner, 23 Dec)
+
+// Open with Windows. Set once, on the first run, so a person who turns it off in
+// Windows Settings > Apps > Startup keeps it off.
+function openWithWindows() {
+  const done = path.join(app.getPath('userData'), 'opens-with-windows');
+  if (process.platform !== 'win32' || !app.isPackaged || fs.existsSync(done)) return;
+  try { app.setLoginItemSettings({ openAtLogin: true }); fs.writeFileSync(done, '1'); } catch (e) {}
+}
 
 function createWindow() {
-  const b = loadBounds() || { width: 240, height: 400 };
+  const b = loadBounds() || { width: W, height: H };
+  // saved before the standard size existed: take it once, keeping the bottom-right corner; later resizing is kept
+  if (b.x !== undefined && b.size !== 2) Object.assign(b, { x: b.x + b.width - W, y: b.y + b.height - H, width: W, height: H });
+  delete b.size;
   win = new BrowserWindow({
     ...b, minWidth: 100, minHeight: 100, frame: false, alwaysOnTop: true, show: false,
     title: 'B&F Logger', backgroundColor: '#1A1E26',
@@ -67,7 +79,7 @@ ipcMain.handle('win', (_e, op, arg) => {
   }
   if (op === 'place') {
     if (loadBounds()) return win.getSize();            // the person already placed it: keep their spot
-    const wa = screen.getPrimaryDisplay().workArea, w = arg.width || 240, h = arg.height || 400, m = arg.margin || 16;
+    const wa = screen.getPrimaryDisplay().workArea, w = arg.width || W, h = arg.height || H, m = arg.margin || 16;
     win.setBounds({ x: wa.x + wa.width - w - m, y: wa.y + wa.height - h - m, width: w, height: h });
     saveBounds(); return { width: w, height: h };
   }
@@ -79,6 +91,7 @@ ipcMain.handle('icon', (_e, dataUrl) => { try { win && win.setIcon(nativeImage.c
 
 app.whenReady().then(() => {
   createWindow();
+  openWithWindows();
   // automatic updates from GitHub Releases (only in the installed app)
   if (app.isPackaged) {
     const { autoUpdater } = require('electron-updater');

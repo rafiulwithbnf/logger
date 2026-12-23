@@ -339,6 +339,19 @@ html[data-look=glass] #job .fields .two{gap:0!important}
 .hrow .counts{flex:none!important;width:100%}
 @media(max-width:250px){.bar{justify-content:flex-end!important}}
 .rch{display:flex;justify-content:space-between;margin-top:10px}
+.recent li{gap:8px!important}
+.recent .rd{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.recent .rd svg{width:12px;height:12px}
+.recent .rd.in{background:rgba(16,185,129,.2);color:light-dark(#047857,#6EE7B7)}
+.recent .rd.out{background:rgba(59,130,246,.2);color:light-dark(#1D4ED8,#93C5FD)}
+.recent .rd.na{opacity:.55}
+.recent .rsub{display:flex;gap:5px;align-items:center;margin-top:2px;font-size:10px;color:var(--mute);min-width:0}
+.recent .tag{font-size:9.5px;padding:1px 6px;border-radius:6px;background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.08));color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62%}
+.recent .rna{color:#f59e0b}.recent .rlive{color:light-dark(#16a34a,#4ade80)}
+.recent .rt{font-size:10px;color:var(--mute);flex:none}
+.recent .who{flex:1;min-width:0}
+.list.recent li .who .rsub span{font-size:10px}.list.recent li .who .rsub .tag{font-size:9.5px;line-height:1.5}
+.list.recent li{padding-top:6px!important;padding-bottom:6px!important}
 /* scrollbar: hairline, only visible while hovering the list (owner, 18 Dec) */
 ::-webkit-scrollbar{width:3px;height:3px;background:transparent}
 ::-webkit-scrollbar-track{background:transparent}
@@ -360,6 +373,7 @@ html[data-look=glass] #job .fields .two{gap:0!important}
 .bar .qb.in{color:light-dark(#047857,#6EE7B7)!important}.bar .qb.out{color:light-dark(#1D4ED8,#93C5FD)!important}
 .bar #pinBtn[aria-pressed=true]{background:light-dark(linear-gradient(180deg,#dbeafe,#bfdbfe),linear-gradient(180deg,#2c4a7a,#22395f))!important}
 @media(max-width:250px){.bar .sync{display:block!important;font-size:0}}
+@media(max-width:225px){.bar{gap:2px!important;padding:0 4px!important}}   /* all icons fit at 201 px wide */
 /* agent code: its own footer strip, clear of everything */
 .foot{display:flex!important;position:fixed;left:0;right:0;bottom:0;height:28px;justify-content:center;align-items:center;font-size:11px;font-weight:600;color:var(--mute);background:var(--bg);border-top:1px solid var(--line);pointer-events:none;z-index:5}
 html[data-look=glass] .foot{background:light-dark(#EEF1F7,#1A1E26)}
@@ -402,10 +416,6 @@ html[data-look=glass] .pane button:not(.lk):not(#discardBtn):not(.list li button
       <button class="go in" data-start="in" title="Incoming call (Ctrl+Shift+L)"><span data-i="cin"></span><small>Incoming</small></button>
       <button class="go out" data-start="out" title="Outgoing call"><span data-i="cout"></span><small>Outgoing</small></button>
       <button class="go task" data-start="task" title="Task without a call"><span data-i="task"></span><small>Task</small></button>
-    </div>
-    <div class="counts">
-      <button id="cOpen" data-filter="open" aria-pressed="false" title="Open jobs"><b class="num" id="nOpen">0</b><span>Open</span></button>
-      <button id="cDone" data-filter="done" aria-pressed="false" title="Done today"><b class="num" id="nDone">0</b><span>Done</span></button>
     </div>
   </div>
   <div class="err" id="errBox" hidden></div>
@@ -523,7 +533,7 @@ const sheetTasks=()=>(cfg.lists&&cfg.lists.TASK_AT_HAND&&cfg.lists.TASK_AT_HAND.
 const taskList=()=>[...sheetTasks(),...(cfg.extra||[]).filter(t=>!sheetTasks().includes(t))];
 const sheetHas=(field,v)=>!(cfg.lists&&cfg.lists[field]&&cfg.lists[field].length)||cfg.lists[field].includes(v);
 let D=null,perms={},home='',sending=false,lastSent='',lastErr='',noWaiting=false;
-const ui={view:'home',mode:'normal',filter:'all',returnTo:null,linkSrc:null,linkSel:null,linkOpen:false,wReason:null};
+const ui={view:'home',mode:'normal',returnTo:null,linkSrc:null,linkSel:null,linkOpen:false,wReason:null};
 const $=s=>document.querySelector(s);
 const p2=n=>String(n).padStart(2,'0');
 const hm=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
@@ -780,6 +790,19 @@ function hints(){const d=el('div','hints');d.append(el('div','ht','Nothing open.
   for(const [i,cls,t] of [['cin','in','A call comes in'],['cout','out','You call someone'],['task','task','Work without a call']]){
     const r=el('div','hr'),ic=el('span','hi '+cls);ic.dataset.i=i;r.append(ic,el('span','',t));d.append(r)}
   d.append(el('div','hn','Then type the name, pick the task, press Done.'));d.querySelectorAll('[data-i]').forEach(x=>x.innerHTML=svg(x.dataset.i));return d}
+/* home: the last 20 calls, newest first (direction, name, task, length, time) */
+function recentCalls(){const all=[];for(const r of S.rows)for(const c of r.calls||[])all.push([r,c]);
+  if(!all.length)return [];
+  all.sort((a,b)=>b[1].start-a[1].start);const n=all.filter(([,c])=>today(c.start)).length;
+  const h=el('div','gh rch');h.append(el('span','','Recent calls'),el('span','','today '+n));
+  const ul=el('ul','list recent');
+  for(const [r,c] of all.slice(0,20)){const li=el('li'),na=c.res==='no answer',live=!c.end;
+    const d=el('span','rd '+c.dir+(na?' na':''));d.innerHTML=svg(c.dir==='in'?'cin':'cout');
+    const who=el('div','who');if(isOpen(r)){who.dataset.open=r.id;who.title='Open this job'}
+    const sub=el('div','rsub');sub.append(el('span','tag',(RENAME[r.task]||r.task)||'No task'),el('span',na?'rna':live?'rlive':'',na?'no answer':live?'on call':len((c.end-c.start)/1000)));
+    who.append(el('b','nm',r.name||r.num||'Unknown caller'),sub);
+    li.append(d,who,el('span','rt',hm(c.start)));ul.append(li)}
+  return [h,ul]}
 function render(){
   const a=act();
   if(ui.view==='settings'){show('settings');renderBar();return}
@@ -796,35 +819,20 @@ function render(){
   renderBar();fit()}
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function iconBtn(cls,icon,label,data){const b=el('button',cls);b.innerHTML=svg(icon,11);b.setAttribute('aria-label',label);b.title=label;Object.assign(b.dataset,data);return b}
-function row(r,mode){const li=el('li'),who=el('div','who');who.dataset.open=r.id;who.title='Open this job';
-  const n=el('b','nm'+(r.name?'':' need'),r.name||r.num||'No name');
-  const nc=(r.calls||[]).length,lc=lastCall(r);
-  let sub;
-  if(mode==='done')sub='Done '+hm(r.doneAt||r.start)+(nc?' · '+nc+' call'+(nc>1?'s':''):'');
-  else if(mode==='sort')sub=lc?callText(lc):'no call';
-  else sub=(r.state==='waiting'?'Waiting · '+(r.waitReason||''):'Paused')+(nc?' · '+nc+' call'+(nc>1?'s':''):'')+' · last '+hm(lastContact(r));
-  sub=(r.task||'needs task')+(mode==='done'?' · done '+hm(r.doneAt||r.start):'');
-  who.append(n,el('small',r.task?'':'need',sub));if(isOpen(r)){const d=el('span','live');d.dataset.s='held';li.append(d)}li.append(who);
+function row(r){const li=el('li'),who=el('div','who');who.dataset.open=r.id;who.title='Open this job';
+  const d=el('span','live');d.dataset.s='held';
+  who.append(el('b','nm'+(r.name?'':' need'),r.name||r.num||'No name'),el('small',r.task?'':'need',(r.state==='waiting'?'Waiting':'Paused')+' · '+(r.task||'needs task')));li.append(d,who);
   if(r.state==='waiting'&&r.remindAt){const due=r.remindAt<=Date.now();li.append(el('span','due'+(due?' now':''),due?'Due':(today(r.remindAt)?hm(r.remindAt):'Tmrw')))}
-  if(mode==='sort'){const l=el('button','lk','Link');l.dataset.link=r.id;const nw=el('button','ok','New');nw.dataset.open=r.id;li.append(l,nw)}
-  else if(mode==='done'){li.append(iconBtn('cb','phone','Call again (new job)',{again:r.id}))}
-  else{if(!r.task&&nc){const l=el('button','lk','Link');l.dataset.link=r.id;l.title='Add this call to another job';li.append(l)}
-    li.append(iconBtn('cb','phone','Call back on this job',{call:r.id}),iconBtn('ok','check',ready(r)?'Mark done':'Needs a name and task: opens it',{close:r.id}))}
+  if(!r.task&&(r.calls||[]).length){const l=el('button','lk','Link');l.dataset.link=r.id;l.title='Add this call to another job';li.append(l)}
+  li.append(iconBtn('cb','phone','Call back on this job',{call:r.id}),iconBtn('ok','check',ready(r)?'Mark done':'Needs a name and task: opens it',{close:r.id}));
   return li}
-function group(title,rows,mode){if(!rows.length)return[];const h=el('div','gh',title);h.append(el('span','',String(rows.length)));const ul=el('ul','list');ul.append(...rows.map(r=>row(r,mode)));return[h,ul]}
+function group(title,rows){if(!rows.length)return[];const h=el('div','gh',title);h.append(el('span','',String(rows.length)));const ul=el('ul','list');ul.append(...rows.map(row));return[h,ul]}
+/* home (owner, 23 Dec): no Open / Done buttons; the open tasks (due first, then waiting, then paused) and the recent calls */
 function renderHome(){
-  const open=S.rows.filter(isOpen),done=S.rows.filter(r=>r.state==='done'&&today(r.doneAt)),sort=S.rows.filter(r=>r.state==='sort');
-  $('#nOpen').textContent=open.length;$('#nDone').textContent=done.length;
-  for(const[id,f]of[['#cOpen','open'],['#cDone','done']])$(id).setAttribute('aria-pressed',String(ui.filter===f));
-  const now=Date.now(),dueNow=open.filter(r=>r.state==='waiting'&&r.remindAt&&r.remindAt<=now).sort((a,b)=>a.remindAt-b.remindAt);
-  const waiting=open.filter(r=>r.state==='waiting'&&!dueNow.includes(r)).sort((a,b)=>(a.remindAt||9e15)-(b.remindAt||9e15));
-  const paused=open.filter(r=>r.state==='paused').sort((a,b)=>lastContact(b)-lastContact(a));
-  let parts=[];
-  if(ui.filter==='done')parts=group('DONE TODAY',done.sort((a,b)=>b.doneAt-a.doneAt),'done');
-  else if(ui.filter==='sort')parts=group('CALLS TO SORT',sort.sort((a,b)=>b.start-a.start),'sort');
-  else parts=[...group('DUE NOW',dueNow,'open'),...group('WAITING',waiting,'open'),...group('PAUSED',paused,'open'),...(ui.filter==='all'?group('CALLS TO SORT',sort,'sort'):[])];
-  if(!parts.length)parts=[Object.assign(el('div','emptyNote'),{textContent:ui.filter==='done'?'Nothing done yet today.':'Nothing open.'})];
-  $('#lists').replaceChildren(...parts)}
+  const now=Date.now(),due=r=>r.state==='waiting'&&r.remindAt&&r.remindAt<=now,rank=r=>due(r)?0:r.state==='waiting'?1:2;
+  const tasks=S.rows.filter(isOpen).sort((a,b)=>rank(a)-rank(b)||(rank(a)<2?(a.remindAt||9e15)-(b.remindAt||9e15):lastContact(b)-lastContact(a)));
+  const parts=[...group('TASKS',tasks),...recentCalls()];
+  $('#lists').replaceChildren(...(parts.length?parts:[el('div','emptyNote','Nothing open.')]))}
 function renderJob(a){
   const back=ui.returnTo&&S.rows.find(x=>x.id===ui.returnTo&&x.state==='paused');
   $('#strip').hidden=!back;if(back)$('#stripText').textContent='Paused: '+(back.name||'No name')+' · '+(back.task||'no task');
@@ -866,9 +874,7 @@ document.addEventListener('click',e=>{
   if(d.sel){ui.linkSel=d.sel;renderLink();return}
   if(d.open&&!d.start){const r=S.rows.find(x=>x.id===d.open);if(r){ui.returnTo=null;openJob(r,false)}return}
   if(d.start){newJob(d.start);return}
-  if(d.filter){ui.filter=ui.filter===d.filter?'all':d.filter;render();return}
   if(d.call){const r=S.rows.find(x=>x.id===d.call);if(r){ui.returnTo=null;openJob(r,true)}return}
-  if(d.again){const r=S.rows.find(x=>x.id===d.again);if(r)newJob('out',{name:r.name,num:r.num,task:r.task});return}
   if(d.close){closeFromList(d.close);return}
   if(d.link){openLink(d.link,false);return}
   if(d.res){answer1(d.res);return}
@@ -972,7 +978,7 @@ setInterval(()=>{if(act()){S.saved=Date.now();try{localStorage.setItem(K,JSON.st
 /* reminders */
 setInterval(()=>{const now=Date.now();const due=S.rows.filter(r=>r.state==='waiting'&&r.remindAt&&r.remindAt<=now&&!r.reminded);
   if(!due.length)return;due.forEach(r=>{r.reminded=true;notify('Callback due: '+(r.name||'no name')+' · '+(r.task||'no task'))});save();
-  if(!act()){D?.window?.show().catch(()=>{});ui.filter='all'}render()},15000);
+  if(!act()){D?.window?.show().catch(()=>{})}render()},15000);
 render();
 
 /* ---- desktop app ---- */
@@ -1004,7 +1010,7 @@ async function applyPerms(){
   D.app.dock.setIcon(icon()).catch(()=>{});
   perms=await D.permissions.state().catch(()=>({}));
   await setWin();
-  if(!cfg.sized3)D.window.place({anchor:'bottom_right',margin:16,width:240,height:270}).then(()=>{cfg.sized3=true;saveCfg()}).catch(()=>{});
+  if(!cfg.sized3)D.window.place({anchor:'bottom_right',margin:16,width:201,height:316}).then(()=>{cfg.sized3=true;saveCfg()}).catch(()=>{});
   $('#setupBtn').onclick=askPerms;
   $('#pinBtn').onclick=async()=>{if(perms.overlay!=='granted'){await askPerms();if(perms.overlay!=='granted')return}cfg.pin=!cfg.pin;saveCfg();setWin()};
   $('#hideBtn').onclick=()=>D.window.hide().catch(()=>{});
