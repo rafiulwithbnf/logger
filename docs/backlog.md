@@ -34,3 +34,4 @@ Ideas and fixes on hold. The owner picks what moves into a spec.
 ## Dashboard code (23 Dec): tested on Linux, not on Windows
 - Settings > Dashboard code: paste it from the dashboard; each task is then saved there as well as in the sheet.
 - No customer name, number or note is sent. Test: `node tests/dashboard_sync.test.js`.
+- 24 Dec: a failed save (sheet or dashboard) shows at the bottom of the small window. Not in an installer yet.
