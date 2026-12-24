@@ -38,3 +38,4 @@ Ideas and fixes on hold. The owner picks what moves into a spec.
 - 24 Dec: the customer's name is sent to the dashboard with each task (owner approved). Never the number or the note. The database ignores it until its names file is run. Not in an installer yet.
 - 24 Dec (owner, to discuss; nothing decided): Price Delivery, Sale and Admin work are connected and the flow between them should be smoother. HC823's sale was missed because the task was Price Delivery, the customer said yes on the call, and the agent forgot to log the sale.
 - 24 Dec (owner, to discuss; nothing decided): calls are forgotten mid-task. The agent copies the number from Outlook, pastes it into Vonage and calls, but does not press the call button on the widget.
+- 25 Dec (owner, keep in mind): the Google Sheet link, secret and tab name should leave Settings once the sheet is dropped. Settle the backup first: the free Supabase plan makes none by itself.
