@@ -775,7 +775,7 @@ async function sendAll(){
     lastErr=refused.length?(refused[0].name||'A row')+': '+refused[0].err:'';
   }catch(e){lastErr=e.message;setTimeout(sendAll,60000)}
   sending=false;renderBar();if(!lastErr&&(S.rows.some(r=>dirty(r)&&r.errV!==r.v)||S.dels.length))sendSoon()}
-/* ---- the Performance Dashboard: each task is also saved there. Never a customer's name, number or note ----
+/* ---- the Performance Dashboard: each task is also saved there. With the customer's name, never the number or the note ----
    The code from the dashboard holds its address, the site's public key and this person's own key. */
 function readDash(t){t=t.trim();if(!t)return null;
   try{const o=JSON.parse(atob(t.replace(/\s+/g,'').replace(/^BNF1\./,'')));
@@ -784,7 +784,7 @@ function readDash(t){t=t.trim();if(!t)return null;
   return false}
 const canDash=()=>!!(D?.fs&&perms['full-access']==='granted'&&cfg.dash);
 function dashEntry(r){const done=r.state==='done',iso=t=>new Date(t).toISOString();
-  return{id:r.id,version:r.v||0,task:String(RENAME[r.task]||r.task||'').slice(0,60),state:r.state,sale:done&&isSale(r),started_at:iso(r.start),
+  return{id:r.id,version:r.v||0,name:(r.name||'').trim().slice(0,80),task:String(RENAME[r.task]||r.task||'').slice(0,60),state:r.state,sale:done&&isSale(r),started_at:iso(r.start),
     done_at:done?iso(r.doneAt||r.start):null,work_seconds:Math.min(604800,Math.max(0,Math.round((workMs(r)||0)/1000))),
     calls:(r.calls||[]).slice(-200).map(c=>({dir:c.dir,at:iso(c.start),sec:c.end?Math.max(0,Math.round((c.end-c.start)/1000)):0,res:c.res||''}))}}
 async function postDash(entry){const d=cfg.dash,curl=(await D.os.platform())==='win32'?'curl.exe':'curl';
@@ -794,7 +794,7 @@ async function postDash(entry){const d=cfg.dash,curl=(await D.os.platform())==='
   const e=new Error(j&&j.code==='28000'?'The dashboard code no longer works. Make a new one in the dashboard.':(j&&(j.message||j.msg))||'The dashboard refused it');
   e.row=!!(j&&/^(22|23)/.test(j.code||''));throw e}                    // 22/23: something about this one task, not the connection
 /* a removed task may already be on the dashboard: tell it, so it is not counted */
-function dropDash(r){if(cfg.dash&&r.dashV)(S.dashDels=S.dashDels||[]).push({...dashEntry(r),version:(r.v||0)+1,state:'discarded',done_at:null,sale:false,calls:[]})}
+function dropDash(r){if(cfg.dash&&r.dashV)(S.dashDels=S.dashDels||[]).push({...dashEntry(r),version:(r.v||0)+1,state:'discarded',name:'',done_at:null,sale:false,calls:[]})}
 let dashBusy=false,dashErr='',dashT;
 async function sendDash(){if(dashBusy||!canDash())return;dashBusy=true;clearTimeout(dashT);
   const todo=r=>(r.dashV||0)<(r.v||0)&&r.dashBad!==r.v;

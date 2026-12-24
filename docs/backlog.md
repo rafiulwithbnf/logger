@@ -35,3 +35,4 @@ Ideas and fixes on hold. The owner picks what moves into a spec.
 - Settings > Dashboard code: paste it from the dashboard; each task is then saved there as well as in the sheet.
 - No customer name, number or note is sent. Test: `node tests/dashboard_sync.test.js`.
 - 24 Dec: a failed save (sheet or dashboard) shows at the bottom of the small window. Not in an installer yet.
+- 24 Dec: the customer's name is sent to the dashboard with each task (owner approved). Never the number or the note. The database ignores it until its names file is run. Not in an installer yet.
